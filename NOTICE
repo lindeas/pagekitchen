@@ -1,0 +1,36 @@
+PageKitchen
+Copyright (C) 2026 Lindeas Ltd. and contributors
+
+PageKitchen is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 2 of the License, or (at your option) any later
+version.
+
+PageKitchen is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+The full GPLv2 license text is in the LICENSE file.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+Commercial licensing
+
+Lindeas Ltd. may also offer PageKitchen, or parts of it, under separate
+commercial license terms. Commercial licensing does not remove or restrict the
+GPL rights already granted in public versions of PageKitchen.
+
+Contact: contact@lindeas.com
+Website: https://lindeas.com
+
+Trademarks
+
+The GPL license applies to copyright in the software. It does not grant rights
+to use the PageKitchen or Lindeas names or logos except as permitted by the
+project trademark policy in TRADEMARK.md.
+
+Third-party components
+
+Third-party components, fonts, libraries, plugins, and other bundled materials
+remain subject to their own licenses and notices. A complete third-party
+license inventory must be maintained before public or commercial distribution.
