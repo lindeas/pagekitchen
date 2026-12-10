@@ -8,7 +8,7 @@ It is designed to run a basic public website without SQLite, a database server, 
 
 The initial kernel now includes:
 
-- path-based routing
+- query-compatible routing with optional clean-path mode
 - explicit MVC structure (`Controllers`, `Views`, core services)
 - file-backed Markdown content with frontmatter
 - theme-aware view resolution
@@ -18,6 +18,7 @@ The initial kernel now includes:
 - capability-aware plugin loading
 - dynamic sitemap and robots endpoints
 - neutral placeholder content
+- fast standalone core smoke tests
 
 ## Quick start
 
@@ -25,15 +26,24 @@ The initial kernel now includes:
 php -S localhost:8000 -t public_html scripts/router.php
 ```
 
-Then open `http://localhost:8000`.
+Then open `http://localhost:8000`. The default query route mode uses URLs such as `http://localhost:8000/?page=about` and does not require rewrite rules.
 
-SEO endpoints are available at `/sitemap.xml` and `/robots.txt`.
+SEO endpoints are available at `?page=sitemap.xml` and `?page=robots.txt`; in optional path mode they are `/sitemap.xml` and `/robots.txt`.
 
 Copy and edit local configuration when needed:
 
 ```bash
 cp config/pagekitchen.conf.php.example config/pagekitchen.conf.php
 ```
+
+## Testing
+
+```bash
+php tests/run.php
+```
+
+The suite uses standalone PHP test scripts and does not require PHPUnit,
+Composer, a database, or network access. See [docs/testing.md](docs/testing.md).
 
 ## Architecture
 
@@ -42,6 +52,7 @@ See:
 - [docs/architecture.md](docs/architecture.md)
 - [docs/extraction-manifest.md](docs/extraction-manifest.md)
 - [docs/retrofit-totalmeet.md](docs/retrofit-totalmeet.md)
+- [docs/testing.md](docs/testing.md)
 
 ## License
 

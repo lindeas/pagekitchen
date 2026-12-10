@@ -6,6 +6,14 @@ use PageKitchen\Controllers\PageController;
 use PageKitchen\Controllers\ResourceController;
 use PageKitchen\Controllers\SeoController;
 
+/**
+ * Core route table.
+ *
+ * Exact routes are matched before plugin prefixes and `{slug}` content
+ * placeholders. Routes may either be a controller callable pair or an array
+ * with explicit `handler` and `methods` keys.
+ */
+
 return [
     '/' => [PageController::class, 'home'],
     '/sitemap.xml' => [SeoController::class, 'sitemap'],

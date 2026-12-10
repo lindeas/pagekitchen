@@ -1,5 +1,5 @@
+# Local deployment configuration may contain environment-specific settings or secrets.
 /config/*.conf.php
+
+# Optional generated export; the application normally serves sitemap.xml dynamically.
 /public_html/sitemap.xml
-/data/
-/vendor/
-/coverage/

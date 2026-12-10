@@ -3,6 +3,14 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Registry for first-path-segment plugin route prefixes.
+ *
+ * Plugins own URLs below one conservative prefix, for example `/billing` or
+ * `/register`. The registry stores no database state, which keeps plugin
+ * routing available in a static deployment.
+ */
+
 final class PluginRouteRegistry
 {
     private static array $prefixes = [];
@@ -20,6 +28,11 @@ final class PluginRouteRegistry
         ];
     }
 
+    /**
+     * Split a path into prefix, action, and remaining parameters.
+     * The first segment owns the plugin route; everything after it is opaque
+     * plugin input and is validated by the plugin itself.
+     */
     public static function match(string $path): ?array
     {
         $parts = explode('/', trim($path, '/'));

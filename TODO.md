@@ -1,0 +1,35 @@
+# TODO
+
+> **Status marks:** ✅ shipped + verified · 🟢 shipped, awaiting verification · 🔴 pending
+>
+> **Placement rules:** a task lives in the section of the thing it changes.
+> Core runtime work belongs in Foundation. Reusable product capabilities
+> belong in Modules and plugins. Compatibility work belongs in TotalMeet
+> retrofit. Numbers are stable ids inside this file; never renumber when
+> moving items, and never reference another task by number in item text.
+>
+> **Item style:** title plus one or two short sentences describing what
+> remains to be done. Implementation detail belongs in `docs/` or in code
+> comments, not here. This file holds committed work only; maybe-someday
+> ideas belong in documentation with an explicit revisit trigger.
+
+## Section 1 — Foundation
+
+1. 🔴 **Implement optional database module** — add a database-disabled default, explicit connection configuration, migration ownership rules, and SQLite-first verification.
+2. 🔴 **Implement optional authentication module** — add authentication as a disabled-by-default module with clear boundaries and no mandatory database dependency for the static core.
+3. 🔴 **Implement contact email delivery and CSRF protection** — connect the validated contact flow to the future email service and protect the POST action before real delivery is enabled.
+4. ✅ **Add automated core smoke tests** — cover routing modes, content loading, markdown safety, redirects, and sitemap generation with fast standalone PHP tests.
+
+## Section 2 — Modules and plugins
+
+5. 🔴 **Extract neutral logs plugin** — package the reusable logging behavior as an explicitly enabled plugin.
+6. 🔴 **Extract neutral email plugin** — package reusable mail delivery as an explicitly enabled plugin with configuration ownership clearly separated from the core.
+7. 🔴 **Extract neutral register plugin** — package registration behavior separately from core authentication and document its required capabilities.
+8. 🔴 **Extract neutral notifications plugin** — package reusable notification behavior separately from core authentication and email delivery.
+
+## Section 3 — TotalMeet retrofit
+
+9. 🔴 **Map TotalMeet migration history** — inventory existing migration files and define how their ownership maps to PageKitchen and downstream plugins.
+10. 🔴 **Build legacy hook compatibility bridge** — preserve legacy hook names and behavior where needed while moving downstream code to the neutral plugin API.
+11. 🔴 **Build legacy page/action routing adapter** — support TotalMeet page and action routing expectations during migration without weakening method-aware core routing.
+12. 🔴 **Verify asset path compatibility** — confirm legacy and nested asset URLs continue to resolve when PageKitchen is exposed as a root or subdirectory deployment.

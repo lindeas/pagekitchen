@@ -1,0 +1,54 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Markdown renderer tests.
+ *
+ * Covers the supported formatting subset and the safety boundary: source text
+ * is escaped first, raw HTML never passes through, and unsafe link or image
+ * schemes degrade to visible text instead of active HTML.
+ *
+ * Run: php tests/MarkdownTest.php
+ */
+
+require_once dirname(__DIR__) . '/app/bootstrap.php';
+
+use PageKitchen\Core\Markdown;
+
+$passed = 0;
+$failed = 0;
+
+function ok(bool $condition, string $name): void
+{
+    global $passed, $failed;
+    if ($condition) {
+        $passed++;
+        echo "PASS  {$name}\n";
+    } else {
+        $failed++;
+        echo "FAIL  {$name}\n";
+    }
+}
+
+$html = Markdown::toHtml("# Hello World\n\nA **bold** paragraph with `code`.\n\n- one\n- two\n");
+ok(str_contains($html, '<h1 id="hello-world">Hello World</h1>'), 'heading renders with stable anchor id');
+ok(str_contains($html, '<strong>bold</strong>'), 'bold inline markup renders');
+ok(str_contains($html, '<code>code</code>'), 'inline code renders');
+ok(str_contains($html, '<ul><li>one</li><li>two</li></ul>'), 'simple unordered list renders');
+
+$unsafe = Markdown::toHtml("[click](javascript:alert(1))\n\n<script>alert(1)</script>\n\n![x](data:text/html;base64,AAAA)");
+ok(!str_contains($unsafe, 'javascript:alert'), 'javascript link is not emitted as HTML');
+ok(!str_contains($unsafe, '<script>'), 'raw script tag never reaches output');
+ok(str_contains($unsafe, '&lt;script&gt;'), 'raw HTML remains visible as escaped text');
+ok(!str_contains($unsafe, '<img src="data:'), 'data URL image is not emitted');
+
+$safe = Markdown::toHtml("[site](https://example.com)\n\n[local](/about)\n\n[mail](mailto:test@example.com)");
+ok(str_contains($safe, 'href="https://example.com"'), 'https link is allowed');
+ok(str_contains($safe, 'href="/about"'), 'local path link is allowed');
+ok(str_contains($safe, 'href="mailto:test@example.com"'), 'mailto link is allowed');
+
+$code = Markdown::toHtml("```\n<strong>literal</strong>\n```\n");
+ok(str_contains($code, '&lt;strong&gt;literal&lt;/strong&gt;'), 'code block contents stay escaped');
+
+echo "Results: {$passed} passed, {$failed} failed\n";
+exit($failed > 0 ? 1 : 0);

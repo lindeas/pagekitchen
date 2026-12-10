@@ -3,8 +3,18 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Small safe Markdown renderer for the static core.
+ *
+ * This is intentionally not a full Markdown implementation. It supports the
+ * formatting needed by bundled content and escapes all source text before
+ * applying its small set of substitutions. Links and images are emitted only
+ * for safe URL schemes; unsafe destinations degrade to plain text.
+ */
+
 final class Markdown
 {
+    /** Convert a small Markdown subset to escaped HTML. */
     public static function toHtml(string $markdown): string
     {
         $html = [];
@@ -75,6 +85,7 @@ final class Markdown
         return preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text);
     }
 
+    /** Allow local fragments/paths and a short list of external schemes. */
     private static function safeUrl(string $url): bool
     {
         if (str_starts_with($url, '/') || str_starts_with($url, '#')) {

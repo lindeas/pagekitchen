@@ -6,6 +6,14 @@ namespace PageKitchen\Controllers;
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 
+/**
+ * Validate and display the static contact form.
+ *
+ * The static core intentionally stops before transport. Real email delivery,
+ * CSRF protection, and abuse controls belong to the future email/contact
+ * module rather than being hard-coded into this controller.
+ */
+
 final class ContactController
 {
     public function __construct(private Kernel $kernel) {}
@@ -32,7 +40,7 @@ final class ContactController
             'title' => 'Contact',
             'submitted' => $submitted,
             'notice' => $notice,
-            'meta' => ['canonical' => rtrim((string)$this->kernel->config()->get('site.base_url', ''), '/') . '/contact'],
+            'meta' => ['canonical' => $this->kernel->absoluteUrlFor('contact')],
             'site' => $this->kernel->config()->get('site'),
         ]);
         return new Response($body, 200, $this->kernel->securityHeaders());

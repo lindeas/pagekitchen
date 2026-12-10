@@ -3,6 +3,15 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Theme-aware PHP template renderer.
+ *
+ * A theme may override any core view by supplying the same template path.
+ * Data is passed explicitly into templates; there is no legacy global-state
+ * extraction. Template names are internal paths, while the theme name is
+ * validated because it becomes part of a filesystem path.
+ */
+
 final class View
 {
     private array $shared = [];
@@ -26,6 +35,10 @@ final class View
         return $this->renderPartial($layout, $data);
     }
 
+    /**
+     * Render a template without wrapping it in a layout.
+     * The first existing file wins, so theme overrides beat core views.
+     */
     public function renderPartial(string $template, array $data = []): string
     {
         $paths = [

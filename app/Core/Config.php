@@ -3,6 +3,14 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Small layered configuration reader.
+ *
+ * Defaults are merged with the optional local `pagekitchen.conf.php` file.
+ * Associative arrays merge recursively, while list values replace the default
+ * list outright so numeric indexes cannot produce surprising mixed arrays.
+ */
+
 final class Config
 {
     private array $values;
@@ -37,6 +45,7 @@ final class Config
         return !array_is_list($value);
     }
 
+    /** Read a nested value using dotted keys such as `site.base_url`. */
     public function get(string $key, mixed $default = null): mixed
     {
         $cursor = $this->values;

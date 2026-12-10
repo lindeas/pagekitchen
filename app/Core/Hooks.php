@@ -3,6 +3,14 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Minimal action and filter hook registry.
+ *
+ * Actions receive context and return nothing. Filters receive a value and may
+ * replace it. This small contract is enough for the static core and keeps the
+ * downstream legacy hook bridge possible without making hooks magical here.
+ */
+
 final class Hooks
 {
     private static array $actions = [];

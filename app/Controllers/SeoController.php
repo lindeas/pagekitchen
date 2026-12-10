@@ -7,6 +7,14 @@ use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 use PageKitchen\Services\SitemapGenerator;
 
+/**
+ * Serve environment-aware SEO endpoints.
+ *
+ * Sitemap and robots output are generated from the active configuration on
+ * every request. They are not static build artifacts, so subdirectory and
+ * query-mode deployments do not go stale.
+ */
+
 final class SeoController
 {
     public function __construct(private Kernel $kernel) {}
@@ -22,7 +30,7 @@ final class SeoController
         $base = rtrim((string)$this->kernel->config()->get('site.base_url', ''), '/');
         $body = "User-agent: *\nAllow: /\n";
         if ($base !== '') {
-            $body .= 'Sitemap: ' . $base . "/sitemap.xml\n";
+            $body .= 'Sitemap: ' . $this->kernel->absoluteUrlFor('sitemap.xml') . "\n";
         }
         return new Response($body, 200, ['Content-Type' => 'text/plain; charset=UTF-8'] + $this->kernel->securityHeaders());
     }
@@ -31,7 +39,7 @@ final class SeoController
     {
         return new SitemapGenerator(
             $this->kernel->content(),
-            (string)$this->kernel->config()->get('site.base_url', '')
+            fn(string $path = ''): string => $this->kernel->absoluteUrlFor($path)
         );
     }
 }

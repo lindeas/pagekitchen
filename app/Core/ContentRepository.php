@@ -3,10 +3,23 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * File-backed content store for Markdown pages and resource articles.
+ *
+ * The file path is the routing source of truth. Frontmatter supplies display
+ * metadata, but it cannot move a page to a different URL. Reads are confined
+ * to the configured content directory so crafted slugs cannot traverse the
+ * filesystem.
+ */
+
 final class ContentRepository
 {
     public function __construct(private string $contentRoot) {}
 
+    /**
+     * Find one published-or-draft content item by public slug.
+     * Publishing decisions stay with controllers; this class only reads data.
+     */
     public function find(string $slug): ?array
     {
         $slug = trim($slug, '/');
@@ -19,8 +32,12 @@ final class ContentRepository
         } else {
             $candidates = [$this->contentRoot . '/pages/' . $slug . '.md'];
         }
+        $contentRoot = realpath($this->contentRoot);
         foreach ($candidates as $file) {
-            if (is_file($file) && str_starts_with(realpath($file), realpath($this->contentRoot))) {
+            $realFile = is_file($file) ? realpath($file) : false;
+            // The trailing directory separator matters: without it, a sibling
+            // such as `content-evil` would falsely pass a plain prefix check.
+            if ($contentRoot !== false && $realFile !== false && str_starts_with($realFile, $contentRoot . DIRECTORY_SEPARATOR)) {
                 return $this->parse($file, $slug === '' ? 'home' : $slug);
             }
         }
@@ -48,6 +65,10 @@ final class ContentRepository
         return $items;
     }
 
+    /**
+     * Parse simple `key: value` frontmatter and render the Markdown body.
+     * Only single-line scalar values are supported; richer YAML is out of scope.
+     */
     private function parse(string $file, string $slug): array
     {
         $raw = (string)file_get_contents($file);

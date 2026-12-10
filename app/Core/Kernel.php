@@ -3,6 +3,15 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Application kernel — the small owner of request dispatch.
+ *
+ * The kernel wires together configuration, content, views, plugins, and the
+ * router. It deliberately knows nothing about a database. Optional modules
+ * can be layered on through configuration and plugins instead of becoming a
+ * hard dependency of the static core.
+ */
+
 final class Kernel
 {
     private Config $config;
@@ -22,11 +31,19 @@ final class Kernel
         return new self($root);
     }
 
+    /**
+     * Dispatch one request and return its response.
+     *
+     * Query-style URLs are normalized before routing so the rest of the
+     * application only sees one internal path representation.
+     */
     public function handle(Request $request): Response
     {
         $request = $request->withBasePath($this->detectBasePath($request->path));
+        $request = $this->normalizeQueryRoute($request);
         $this->request = $request;
         $this->view->share('base_path', $request->basePath);
+        $this->view->share('url_for', fn(string $path = ''): string => $this->urlFor($path));
         $routes = require $this->root . '/config/routes.php';
         $redirects = is_file($this->root . '/config/redirects.php') ? require $this->root . '/config/redirects.php' : [];
         $plugins = new PluginManager($this->root . '/plugins', $this->config);
@@ -42,6 +59,55 @@ final class Kernel
     public function content(): ContentRepository { return $this->content; }
     public function root(): string { return $this->root; }
     public function request(): ?Request { return $this->request; }
+
+    public function urlFor(string $path = ''): string
+    {
+        $basePath = rtrim((string)($this->request?->basePath ?? ''), '/');
+        $path = trim($path, '/');
+        if ($path === '') {
+            return $basePath === '' ? '/' : $basePath;
+        }
+        if ($this->config->get('routing.mode', 'query') === 'path') {
+            return $basePath . '/' . $path;
+        }
+        return $basePath . '/?page=' . $path;
+    }
+
+    public function absoluteUrlFor(string $path = ''): string
+    {
+        $baseUrl = rtrim((string)$this->config->get('site.base_url', ''), '/');
+        $path = trim($path, '/');
+        if ($path === '') {
+            return $baseUrl . '/';
+        }
+        if ($this->config->get('routing.mode', 'query') === 'path') {
+            return $baseUrl . '/' . $path;
+        }
+        return $baseUrl . '/?page=' . $path;
+    }
+
+    private function normalizeQueryRoute(Request $request): Request
+    {
+        if (!in_array($request->path, ['/', '/index.php'], true)) {
+            return $request;
+        }
+        $page = trim((string)($request->query['page'] ?? ''), '/');
+        if ($page === '') {
+            return $request;
+        }
+        if (!preg_match('/^[a-z0-9][a-z0-9._\/-]*$/i', $page)) {
+            return $request->withPath('/invalid-query-route');
+        }
+        $path = '/' . $page;
+        $action = trim((string)($request->query['action'] ?? ''), '/');
+        if ($action !== '') {
+            if (!preg_match('/^[a-z0-9][a-z0-9._\/-]*$/i', $action)) {
+                return $request->withPath('/invalid-query-route');
+            }
+            $path .= '/' . $action;
+        }
+        return $request->withPath($path);
+    }
 
     private function detectBasePath(string $requestPath): string
     {

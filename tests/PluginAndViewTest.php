@@ -1,0 +1,90 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Plugin loading and view-resolution tests.
+ *
+ * Covers explicit plugin opt-in, capability skipping, invalid plugin names,
+ * and the rule that a validated theme override wins while core views remain
+ * the fallback.
+ *
+ * Run: php tests/PluginAndViewTest.php
+ */
+
+require_once dirname(__DIR__) . '/app/bootstrap.php';
+
+use PageKitchen\Core\Config;
+use PageKitchen\Core\PluginManager;
+use PageKitchen\Core\PluginRouteRegistry;
+use PageKitchen\Core\View;
+
+$passed = 0;
+$failed = 0;
+
+function ok(bool $condition, string $name): void
+{
+    global $passed, $failed;
+    if ($condition) {
+        $passed++;
+        echo "PASS  {$name}\n";
+    } else {
+        $failed++;
+        echo "FAIL  {$name}\n";
+    }
+}
+
+$base = sys_get_temp_dir() . '/pk-plugin-view-test-' . getmypid();
+$plugins = $base . '/plugins';
+mkdir($plugins . '/plain', 0777, true);
+mkdir($plugins . '/needs-db', 0777, true);
+mkdir($plugins . '/broken', 0777, true);
+file_put_contents($plugins . '/plain/plugin.json', json_encode(['name' => 'plain', 'requires' => []]));
+file_put_contents($plugins . '/plain/bootstrap.php', "<?php\npk_register_plugin_route('plain', 'plain');\n");
+file_put_contents($plugins . '/needs-db/plugin.json', json_encode(['name' => 'needs-db', 'requires' => ['database' => true]]));
+file_put_contents($plugins . '/needs-db/bootstrap.php', "<?php\npk_register_plugin_route('needs-db', 'needs-db');\n");
+file_put_contents($plugins . '/broken/plugin.json', '{not json');
+
+// Config::load expects application files, so exercise it through a temporary
+// config root rather than adding a test-only constructor path to production code.
+$app = $base . '/app-root';
+mkdir($app . '/config', 0777, true);
+file_put_contents($app . '/config/pagekitchen.defaults.php', "<?php\nreturn ['database' => ['enabled' => false], 'auth' => ['enabled' => false], 'plugins' => ['enabled' => ['plain', 'needs-db']]];\n");
+$config = Config::load($app);
+$manager = new PluginManager($plugins, $config);
+$manager->loadEnabled();
+$loaded = array_keys($manager->loaded());
+ok(in_array('plain', $loaded, true), 'enabled plugin loads');
+ok(!in_array('needs-db', $loaded, true), 'plugin requiring disabled database is skipped');
+ok(isset(PluginRouteRegistry::all()['plain']), 'loaded plugin bootstrap can register its route');
+ok(!isset(PluginRouteRegistry::all()['needs-db']), 'skipped plugin bootstrap never runs');
+ok(!$manager->load('../plain'), 'invalid plugin name is rejected');
+
+$threw = false;
+try {
+    $manager->load('broken');
+} catch (RuntimeException) {
+    $threw = true;
+}
+ok($threw, 'malformed manifest fails loudly');
+
+// Theme resolution: the same template path in the active theme wins; missing
+// theme templates fall back to core views.
+mkdir($base . '/views-root/themes/custom/views', 0777, true);
+mkdir($base . '/views-root/app/Views', 0777, true);
+file_put_contents($base . '/views-root/themes/custom/views/test.php', 'theme');
+file_put_contents($base . '/views-root/app/Views/test.php', 'core');
+file_put_contents($base . '/views-root/app/Views/fallback.php', 'fallback');
+$view = new View($base . '/views-root', 'custom');
+ok($view->renderPartial('test') === 'theme', 'theme override wins over core view');
+ok($view->renderPartial('fallback') === 'fallback', 'core view remains fallback');
+
+$invalidTheme = false;
+try {
+    new View($base . '/views-root', '../custom');
+} catch (InvalidArgumentException) {
+    $invalidTheme = true;
+}
+ok($invalidTheme, 'theme name cannot traverse filesystem paths');
+
+echo "Results: {$passed} passed, {$failed} failed\n";
+exit($failed > 0 ? 1 : 0);

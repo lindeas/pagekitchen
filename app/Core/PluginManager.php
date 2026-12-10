@@ -3,6 +3,15 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Explicit opt-in plugin loader.
+ *
+ * Plugins are discovered through `plugin.json` manifests but load only when
+ * named in configuration. A manifest may declare required capabilities such
+ * as database or auth; missing capabilities skip the plugin instead of making
+ * the static core depend on those services.
+ */
+
 final class PluginManager
 {
     private array $loaded = [];
@@ -20,6 +29,10 @@ final class PluginManager
         }
     }
 
+    /**
+     * Load one plugin if its manifest exists and its requirements are enabled.
+     * Invalid manifests fail loudly because silent partial plugin state is worse.
+     */
     public function load(string $name): bool
     {
         if (!preg_match('/^[a-z0-9][a-z0-9-]*$/', $name)) {

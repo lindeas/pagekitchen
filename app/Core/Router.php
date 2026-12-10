@@ -3,6 +3,15 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Method-aware dispatcher for core, plugin, and content routes.
+ *
+ * Route lookup is deliberately ordered: redirects first, then exact core
+ * routes, then plugin prefixes, and finally content placeholder routes. That
+ * order keeps specific application routes from being swallowed by the broad
+ * content slug matcher.
+ */
+
 final class Router
 {
     public function __construct(private array $routes, private array $redirects = []) {}
@@ -12,8 +21,11 @@ final class Router
         $path = $request->path;
         if (isset($this->redirects[$path])) {
             $location = $this->redirects[$path];
-            if (str_starts_with($location, '/') && $request->basePath !== '') {
-                $location = $request->basePath . $location;
+            // Root-relative redirect targets are internal application paths.
+            // Send them through the kernel so query-mode deployments do not
+            // accidentally redirect visitors to rewrite-dependent clean URLs.
+            if (str_starts_with($location, '/') && !str_starts_with($location, '//')) {
+                $location = $kernel->urlFor(ltrim($location, '/'));
             }
             return Response::redirect($location);
         }
@@ -61,6 +73,7 @@ final class Router
     }
 
 
+    /** HEAD is served by GET handlers because it differs only by body output. */
     private function methodAllowed(string $method, array $allowed): bool
     {
         if (in_array($method, $allowed, true)) {

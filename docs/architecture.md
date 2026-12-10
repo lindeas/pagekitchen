@@ -23,6 +23,14 @@ Markdown files use simple frontmatter for title, description, template, publicat
 
 ## Routing and plugins
 
-Routes are method-aware. Exact routes win first, registered plugin prefixes second, and `{slug}` placeholders last. Slugs may contain nested path segments. Plugins are discovered from `plugins/<name>/plugin.json`, loaded only when listed in `plugins.enabled`, and skipped when declared capabilities such as database or auth are disabled.
+Routes are method-aware. Exact routes win first, registered plugin prefixes second, and `{slug}` placeholders last. Slugs may contain nested path segments.
+
+The default `query` route mode accepts legacy-compatible query URLs such as `?page=about` and `?page=resources/welcome`; it requires no rewrite rules and is the baseline for Apache/nginx portability. `path` route mode generates clean URLs such as `/about` and requires optional front-controller rewrites. Query normalization remains available in both modes as a compatibility path.
+
+Plugins are discovered from `plugins/<name>/plugin.json`, loaded only when listed in `plugins.enabled`, and skipped when declared capabilities such as database or auth are disabled.
 
 Plugin bootstrap helpers use the `pk_` prefix. Legacy TotalMeet helper names are a downstream compatibility concern and are not part of the neutral core contract.
+
+## Testing
+
+Core tests are standalone PHP scripts run by `tests/run.php`. They use no PHPUnit, Composer, database, or network dependency. Each test runs in its own process and reports a machine-readable summary line. This matches the static-first design and keeps core verification fast. Details live in `docs/testing.md`.

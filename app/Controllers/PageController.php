@@ -6,6 +6,14 @@ namespace PageKitchen\Controllers;
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 
+/**
+ * Render ordinary Markdown-backed pages.
+ *
+ * This controller owns HTTP concerns only: publication state, canonical URLs,
+ * status codes, and passing explicit data to the view. Content lookup rules
+ * stay in the repository.
+ */
+
 final class PageController
 {
     public function __construct(private Kernel $kernel) {}
@@ -26,9 +34,8 @@ final class PageController
         if (!$page || ($page['meta']['status'] ?? '') !== 'published') {
             return new Response($this->kernel->view()->render('errors/404', ['title' => 'Page not found']), 404, $this->kernel->securityHeaders());
         }
-        $baseUrl = rtrim((string)$this->kernel->config()->get('site.base_url', ''), '/');
-        $contentPath = str_starts_with($slug, 'resources/') ? '/' . $slug : ($slug === '' ? '/' : '/' . $slug);
-        $page['meta']['canonical'] = $baseUrl . $contentPath;
+        $contentPath = $slug === '' ? '' : $slug;
+        $page['meta']['canonical'] = $this->kernel->absoluteUrlFor($contentPath);
         $body = $this->kernel->view()->render('pages/' . $page['meta']['template'], [
             'page' => $page,
             'meta' => $page['meta'],

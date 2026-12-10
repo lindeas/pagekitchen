@@ -3,6 +3,14 @@
 
 namespace PageKitchen\Core;
 
+/**
+ * Immutable snapshot of one HTTP request.
+ *
+ * Controllers read input from this object instead of touching PHP globals.
+ * The object is copied with `with*()` methods when routing rewrites the path
+ * or a subdirectory deployment supplies a base path.
+ */
+
 final class Request
 {
     public function __construct(
@@ -14,6 +22,7 @@ final class Request
         public readonly string $basePath = ''
     ) {}
 
+    /** Build a request object from the PHP web-server globals. */
     public static function capture(): self
     {
         $uri = $_SERVER['REQUEST_URI'] ?? '/';
@@ -46,5 +55,10 @@ final class Request
             }
         }
         return new self($this->method, $path, $this->query, $this->post, $this->server, $basePath);
+    }
+
+    public function withPath(string $path): self
+    {
+        return new self($this->method, $path, $this->query, $this->post, $this->server, $this->basePath);
     }
 }

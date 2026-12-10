@@ -2,6 +2,12 @@
 
 Living document. Update it whenever PageKitchen architecture, naming, APIs, configuration, routing, schemas, or plugin contracts change.
 
+## Compatibility-first extraction rule
+
+The existing TotalMeet codebase is working production code. PageKitchen extraction must prefer adapting proven TotalMeet behavior over reinventing it. Improvements are allowed during migration, but drastic API or deployment changes require a demonstrated need and must be recorded here with their downstream consequences. PageKitchen must not become so incompatible that existing TotalMeet features cannot be restored during retrofit.
+
+Basic deployment must remain consistent with the legacy model: exposing `public_html` as a web root or subdirectory is sufficient according to configuration. Server-specific rewrite configuration may add prettier URLs but must not be required for baseline operation.
+
 ## Goal
 
 TotalMeet should eventually consume PageKitchen as its neutral core and retain only product-specific features as downstream plugins, configuration, themes, content, and schema extensions.
@@ -21,12 +27,14 @@ Do not carry the old names into PageKitchen. During retrofit, move TotalMeet req
 ## Current PageKitchen baseline
 
 - Static-first kernel: no database, session, auth, or migration is required for public content.
-- Path-first routing: `/about`, `/pricing`, `/resources/example`.
-- Compatibility work for `?page=` routing remains a required retrofit task.
+- Query-compatible routing is the baseline: `?page=about` and nested values such as `?page=resources/example` work without rewrite rules.
+- Clean path routing such as `/about` is optional path mode and requires rewrite support.
+- Compatibility work for the full legacy `?page=x&action=y` controller mapping remains a required retrofit task.
 - Views receive explicit data; legacy `extract($GLOBALS)` behavior must not be reintroduced.
 - Hooks are synchronous actions/filters.
 - Content is file-backed Markdown with frontmatter.
 - Core security headers are product-neutral and hook-extensible.
+- Core tests use standalone PHP scripts rather than adding a PHPUnit or Composer dependency.
 
 ## Required TotalMeet retrofit tracks
 
@@ -130,12 +138,14 @@ The core now has method-aware routes, a `PluginManager`, a `PluginRouteRegistry`
 - plugin route dispatch receives structured action/params/request context;
 - collection routes such as `/resources/{slug}` are first-class path routes rather than query-string actions;
 - nested paths such as `/services/example` are valid content slugs; plugin prefixes resolve before the content catch-all, so downstream plugin routes cannot be shadowed by nested pages;
-- plugins are skipped when required capabilities such as database/auth are disabled.
+- plugins are skipped when required capabilities such as database/auth are disabled;
+- query-compatible routing is part of the core baseline because legacy deployment does not require rewrite rules; pretty path routing is an optional mode rather than a hard dependency;
+- root-relative configured redirects are treated as internal application paths and generated through the active routing mode, so query-mode deployments must not emit rewrite-dependent clean URLs.
 
 ## Open retrofit decisions
 
-- Exact composer/package or repository consumption mechanism for TotalMeet.
-- Whether legacy `?page=` compatibility is a core optional module or a TotalMeet plugin.
+- Exact repository consumption/synchronization mechanism for TotalMeet.
+- Whether the complete legacy `?page=x&action=y` controller mapping becomes a core compatibility adapter or a TotalMeet plugin.
 - Final migration-history mapping format.
 - How long legacy globals need a downstream compatibility bridge.
 
@@ -145,3 +155,6 @@ The core now has method-aware routes, a `PluginManager`, a `PluginRouteRegistry`
 - Naming convention locked and documented; future downstream retrofit must use PSR-4-style class filenames and lowercase procedural filenames.
 - Method-aware routing, plugin manager, plugin route registry, and `pk_*` plugin bootstrap API added; TotalMeet hook/route compatibility must be planned rather than copied silently.
 - MVC naming fixed: controllers under `app/Controllers`, views under `app/Views`, future domain/data code under `app/Models` or `app/Services`; legacy `pages/templates/classes` names must not be copied forward.
+- Query-compatible routing became the baseline to preserve the legacy Apache/nginx deployment model; clean path URLs are optional and must not be required for basic operation.
+- Lightweight standalone core tests were adopted instead of requiring PHPUnit or Composer; downstream applications may keep richer test tooling, but PageKitchen core verification must remain dependency-free.
+- Internal redirect generation was corrected to respect query routing and subdirectory base paths; TotalMeet redirect migration must preserve this behavior.

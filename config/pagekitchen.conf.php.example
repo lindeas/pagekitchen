@@ -1,6 +1,12 @@
 <?php
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+/**
+ * Example local configuration.
+ * Copy this file to `pagekitchen.conf.php` outside version control. Only keys
+ * that differ from the defaults need to be kept in the local copy.
+ */
+
 return [
     'site' => [
         'name' => 'Example Site',
@@ -9,6 +15,7 @@ return [
         'language' => 'en',
     ],
     'theme' => 'base',
+    'routing' => ['mode' => 'query'],
     'database' => ['enabled' => false],
     'auth' => ['enabled' => false],
     'plugins' => ['enabled' => []],

@@ -1,6 +1,6 @@
 # Deployment
 
-PageKitchen is static-first and only requires PHP 8.1+ with the web server configured to send non-file requests to `public_html/index.php`.
+PageKitchen is static-first and only requires PHP 8.1+. In the default query route mode, no rewrite rules are required: exposing `public_html` as a document root or subdirectory is sufficient. Front-controller rewrites are optional and only needed when `routing.mode` is set to `path`.
 
 ## PHP built-in server
 
@@ -10,9 +10,9 @@ php -S localhost:8000 -t public_html scripts/router.php
 
 ## Apache
 
-`public_html/.htaccess` contains a minimal front-controller rewrite. Point the virtual host document root at `public_html/` or expose it through a symlink/alias.
+`public_html/.htaccess` contains a minimal optional front-controller rewrite for `path` route mode. It is not needed in the default `query` route mode. Point the virtual host document root at `public_html/` or expose it through a symlink/alias.
 
-Debian's default Apache configuration often has `AllowOverride None` for `/var/www/`; in that case `.htaccess` is ignored and only the home page will work. Either enable overrides for the deploy path or put the rewrite rules in the virtual host. Example for a symlinked subdirectory deployment:
+Debian's default Apache configuration often has `AllowOverride None` for `/var/www/`; in that case `.htaccess` is ignored. Query-mode URLs still work, but pretty path URLs do not. To enable path mode, either enable overrides for the deploy path or put the rewrite rules in the virtual host. Example for a symlinked subdirectory deployment:
 
 ```apache
 <Directory /var/www/html/pagekitchen>
@@ -33,11 +33,14 @@ Equivalent server-level alternative:
 
 ## Nginx
 
+Query route mode needs only ordinary PHP execution. The `try_files` fallback shown here is optional and is needed only for path route mode:
+
 ```nginx
 root /srv/pagekitchen/public_html;
 index index.php;
 
 location / {
+    # Optional; required only when routing.mode is path.
     try_files $uri /index.php$is_args$args;
 }
 
@@ -49,3 +52,17 @@ location ~ \.php$ {
 ```
 
 Set `site.base_url` in `config/pagekitchen.conf.php`. `/sitemap.xml` and `/robots.txt` are then generated dynamically. `scripts/generate-sitemap.php` is optional for deliberate static exports.
+
+
+## Web-server neutrality rule
+
+PageKitchen must not depend on a particular web server or on rewrite support for basic operation. The default route mode is query-compatible URLs such as:
+
+```text
+/?page=about
+/pagekitchen/?page=about
+```
+
+Those URLs work when `public_html` is exposed directly as a document root or through a subdirectory symlink/alias. Pretty path URLs such as `/about` are an optional enhancement and may be enabled only when the server configuration provides front-controller rewrites.
+
+Assets must always be ordinary files below `public_html` and must be addressed relative to the configured application base path. Asset delivery must not depend on rewrite rules.

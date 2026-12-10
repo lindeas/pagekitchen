@@ -4,6 +4,14 @@
 use PageKitchen\Core\Hooks;
 use PageKitchen\Core\PluginRouteRegistry;
 
+/**
+ * Public procedural API exposed to plugin bootstrap files.
+ *
+ * The `pk_` prefix avoids collisions with legacy downstream helpers. Legacy
+ * function names remain a compatibility-bridge concern rather than part of
+ * the neutral core API.
+ */
+
 if (!function_exists('pk_register_hook')) {
     function pk_register_hook(string $hook, callable $callback): void
     {

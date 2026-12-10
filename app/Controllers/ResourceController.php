@@ -6,6 +6,12 @@ namespace PageKitchen\Controllers;
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 
+/**
+ * Render the resources collection and individual resource articles.
+ * Resource URLs keep their collection prefix so nested articles do not become
+ * unintended top-level pages.
+ */
+
 final class ResourceController
 {
     public function __construct(private Kernel $kernel) {}
@@ -16,11 +22,10 @@ final class ResourceController
             $this->kernel->content()->all(),
             fn(array $item): bool => ($item['section'] ?? '') === 'resources' && ($item['meta']['status'] ?? '') === 'published'
         ));
-        $baseUrl = rtrim((string)$this->kernel->config()->get('site.base_url', ''), '/');
         $body = $this->kernel->view()->render('pages/resources', [
             'resources' => $resources,
             'title' => 'Resources',
-            'meta' => ['canonical' => $baseUrl . '/resources'],
+            'meta' => ['canonical' => $this->kernel->absoluteUrlFor('resources')],
             'site' => $this->kernel->config()->get('site'),
         ]);
         return new Response($body, 200, $this->kernel->securityHeaders());
@@ -32,8 +37,7 @@ final class ResourceController
         if (!$page || ($page['meta']['status'] ?? '') !== 'published') {
             return new Response($this->kernel->view()->render('errors/404', ['title' => 'Page not found']), 404, $this->kernel->securityHeaders());
         }
-        $baseUrl = rtrim((string)$this->kernel->config()->get('site.base_url', ''), '/');
-        $page['meta']['canonical'] = $baseUrl . '/resources/' . $slug;
+        $page['meta']['canonical'] = $this->kernel->absoluteUrlFor('resources/' . $slug);
         $body = $this->kernel->view()->render('pages/' . $page['meta']['template'], [
             'page' => $page,
             'meta' => $page['meta'],
