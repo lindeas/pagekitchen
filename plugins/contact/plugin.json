@@ -1,0 +1,9 @@
+{
+  "name": "contact",
+  "version": "1.0.0",
+  "description": "Public contact form with validation, CSRF protection, and configurable delivery",
+  "requires": {
+    "database": false,
+    "auth": false
+  }
+}

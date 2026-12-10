@@ -4,6 +4,9 @@
 # Optional generated export; the application normally serves sitemap.xml dynamically.
 /public_html/sitemap.xml
 
+# Runtime plugin data such as the development contact-mail spool.
+/data/
+
 # Private downstream migration notes are not public project documentation.
 /docs/extraction-manifest.md
 /docs/retrofit-*.md

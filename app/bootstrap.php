@@ -18,6 +18,24 @@ spl_autoload_register(static function (string $class): void {
     $file = __DIR__ . '/' . $relative . '.php';
     if (is_file($file)) {
         require $file;
+        return;
+    }
+
+    // Plugin classes use `PageKitchen\Plugins\Example\...` and map to
+    // `plugins/example/...`. Loading a class does not enable the plugin;
+    // plugin bootstrap files still run only through PluginManager.
+    if (!str_starts_with($relative, 'Plugins/')) {
+        return;
+    }
+    $parts = explode('/', substr($relative, strlen('Plugins/')));
+    $namespacePlugin = array_shift($parts);
+    if ($namespacePlugin === null || !preg_match('/^[A-Za-z0-9]+$/', $namespacePlugin)) {
+        return;
+    }
+    $plugin = strtolower((string)preg_replace('/(?<!^)[A-Z]/', '-$0', $namespacePlugin));
+    $file = dirname(__DIR__) . '/plugins/' . $plugin . '/' . implode('/', $parts) . '.php';
+    if (is_file($file)) {
+        require $file;
     }
 });
 

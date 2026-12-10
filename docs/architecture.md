@@ -11,11 +11,11 @@ PageKitchen is a static-first, database-optional PHP foundation.
 
 ## Boot model
 
-Public static requests do not initialize a database, auth session, migrations, or cron services. Optional modules must declare and enforce their own requirements.
+Public static requests do not initialize a database, auth session, migrations, or cron services. Optional modules and plugins must declare and enforce their own requirements. A plugin may start a narrow feature session, as the contact plugin does for CSRF, without making sessions a static-core dependency.
 
 ## Plugins and themes
 
-Themes may override views. Plugins may register routes, hooks, assets, and optional capabilities. Product-specific behavior must remain downstream.
+Themes may override views. Plugins may register routes, hooks, and optional capabilities. Product-specific behavior must remain downstream.
 
 ## SEO/content
 
@@ -27,7 +27,9 @@ Routes are method-aware. Exact routes win first, registered plugin prefixes seco
 
 The default `query` route mode accepts legacy-compatible query URLs such as `?page=about` and `?page=resources/welcome`; it requires no rewrite rules and is the baseline for Apache/nginx portability. `path` route mode generates clean URLs such as `/about` and requires optional front-controller rewrites. Query normalization remains available in both modes as a compatibility path.
 
-Plugins are discovered from `plugins/<name>/plugin.json`, loaded only when listed in `plugins.enabled`, and skipped when declared capabilities such as database or auth are disabled.
+Plugins are discovered from `plugins/<name>/plugin.json`, loaded only when listed in `plugins.enabled`, and skipped when declared capabilities such as database or auth are disabled. Plugin classes use `PageKitchen\Plugins\<Name>\...` and map to the plugin directory, so plugins can keep their own controllers, services, and views instead of placing feature code in core.
+
+The bundled `contact` plugin is the reference feature plugin. It owns the whole contact route and form implementation. Its session-backed CSRF token starts a PHP session only when the contact page is used; the static core itself still does not require sessions. Delivery uses the plugin-owned `contact` configuration and either PHP `mail()` or a development file spool.
 
 Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names are a downstream compatibility concern and are not part of the neutral core contract.
 

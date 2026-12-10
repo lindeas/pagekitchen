@@ -45,6 +45,7 @@ to simulate web-server state. Keep that simulation explicit in the test.
 | `MarkdownTest`            | formatting subset, escaping, unsafe URL handling               |
 | `ContentRepositoryTest`   | frontmatter, nested content, path traversal refusal            |
 | `PluginAndViewTest`       | plugin capabilities, manifests, config merge, theme fallback   |
+| `ContactPluginTest`       | contact form, CSRF, validation, honeypot, file delivery        |
 | `HeadTest`                | metadata, escaping, favicon, brand icon, navigation            |
 | `RoutingTest`             | query mode, subdirectories, methods, redirects                 |
 | `SitemapGeneratorTest`    | published URL inventory and XML generation                     |

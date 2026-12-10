@@ -10,6 +10,8 @@ These conventions apply to PageKitchen and may be adopted by downstream projects
 - Namespace-oriented directories use `PascalCase` and mirror namespaces:
   - `app/Core/PluginManager.php` → `PageKitchen\Core\PluginManager`
   - `app/Controllers/PageController.php` → `PageKitchen\Controllers\PageController`
+  - `plugins/contact/Controllers/ContactController.php` → `PageKitchen\Plugins\Contact\Controllers\ContactController`
+- Plugin namespace roots use the plugin name in `PascalCase`; the matching directory uses lowercase kebab-case. Multi-word plugin names therefore differ only in capitalization and separators, for example `SiteContact` → `site-contact`.
 - Interfaces end in `Interface` where the distinction is useful.
 - Abstract classes start with `Abstract` only when the abstraction itself is the primary concept.
 

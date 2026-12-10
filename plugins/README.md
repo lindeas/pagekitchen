@@ -35,4 +35,10 @@ A plugin whose declared capabilities are disabled is skipped rather than partial
 
 Plugin routes are path-first: `/<prefix>/<action>/<param...>`. Dispatchers receive structured context and must return `PageKitchen\Core\Response`.
 
+Plugin classes may use the `PageKitchen\Plugins\<Name>\...` namespace. The first namespace segment maps to the lowercase kebab-case plugin directory; for example, `PageKitchen\Plugins\Contact\Controllers\ContactController` maps to `plugins/contact/Controllers/ContactController.php`. Class autoloading does not enable a plugin by itself.
+
 Plugins must not run migrations or mutate schema while bootstrapping. Database migrations belong to the future explicit migration module.
+
+## Bundled plugins
+
+- `contact` — optional public contact form with validation, CSRF protection, honeypot bot filtering, and configurable `mail` or development `file` delivery. See [contact/README.md](contact/README.md).

@@ -26,10 +26,17 @@ return [
         ['label' => 'Services', 'path' => 'services'],
         ['label' => 'Pricing', 'path' => 'pricing'],
         ['label' => 'Resources', 'path' => 'resources'],
-        ['label' => 'Contact', 'path' => 'contact'],
     ],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
+    // Required when the optional contact plugin is enabled.
+    'contact' => [
+        'recipient' => 'contact@example.com',
+        // Use `mail` for real delivery or `file` for a local development spool.
+        'transport' => 'mail',
+        'from' => '',
+        'spool' => 'data/contact-mail',
+    ],
     'database' => ['enabled' => false],
     'auth' => ['enabled' => false],
     'plugins' => ['enabled' => []],

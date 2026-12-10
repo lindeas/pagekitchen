@@ -18,6 +18,7 @@ The initial kernel now includes:
 - hooks/filters
 - method-aware routing
 - capability-aware plugin loading
+- optional contact-form plugin with CSRF protection and configurable delivery
 - dynamic sitemap and robots endpoints
 - neutral placeholder content
 - fast standalone core smoke tests
@@ -37,6 +38,8 @@ Copy and edit local configuration when needed:
 ```bash
 cp config/pagekitchen.conf.php.example config/pagekitchen.conf.php
 ```
+
+The contact page is optional and is enabled through the bundled contact plugin; see [plugins/contact/README.md](plugins/contact/README.md).
 
 ## Testing
 

@@ -27,7 +27,6 @@ return [
         ['label' => 'Services', 'path' => 'services'],
         ['label' => 'Pricing', 'path' => 'pricing'],
         ['label' => 'Resources', 'path' => 'resources'],
-        ['label' => 'Contact', 'path' => 'contact'],
     ],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],

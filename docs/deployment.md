@@ -55,6 +55,9 @@ Set `site.base_url` in `config/pagekitchen.conf.php`. `/sitemap.xml` and `/robot
 
 Site presentation is also configuration-driven: `site.name`, `site.slogan`, `site.language`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, and `site.footer_text` feed the base layout, while the top-level `navigation` list controls the default navigation items. Content frontmatter may override page-specific SEO fields such as `title`, `seo_title`, `description`, `robots`, `status`, `image`, and `og_type`.
 
+## Contact plugin deployment
+
+The contact page is supplied by the optional `contact` plugin rather than the static core. Enable `contact` in `plugins.enabled`, configure `contact.recipient`, and choose `contact.transport`. Use `mail` only when the host has working outgoing mail through PHP; otherwise use `file` during development and inspect the configured spool directory. The default spool below `data/` is runtime data and is ignored by git. See `plugins/contact/README.md` for the exact configuration shape.
 
 ## Web-server neutrality rule
 

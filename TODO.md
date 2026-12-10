@@ -17,15 +17,16 @@
 
 1. 🔴 **Implement optional database module** — add a database-disabled default, explicit connection configuration, migration ownership rules, and SQLite-first verification.
 2. 🔴 **Implement optional authentication module** — add authentication as a disabled-by-default module with clear boundaries and no mandatory database dependency for the static core.
-3. 🔴 **Implement contact email delivery and CSRF protection** — connect the validated contact flow to the future email service and protect the POST action before real delivery is enabled.
 4. ✅ **Add automated core smoke tests** — cover routing modes, content loading, markdown safety, redirects, and sitemap generation with fast standalone PHP tests.
 
 ## Section 2 — Modules and plugins
 
 5. 🔴 **Extract neutral logs plugin** — package the reusable logging behavior as an explicitly enabled plugin.
-6. 🔴 **Extract neutral email plugin** — package reusable mail delivery as an explicitly enabled plugin with configuration ownership clearly separated from the core.
+6. 🔴 **Extract neutral email plugin** — generalize reusable mail delivery beyond the contact plugin, with configuration ownership clearly separated from the core.
 7. 🔴 **Extract neutral register plugin** — package registration behavior separately from core authentication and document its required capabilities.
 8. 🔴 **Extract neutral notifications plugin** — package reusable notification behavior separately from core authentication and email delivery.
+3. ✅ **Implement contact email delivery and CSRF protection** — move the contact flow into an optional plugin, validate input, protect POSTs, and deliver through configurable mail transports.
+13. 🔴 **Implement plugin asset publishing** — define how plugin CSS and JavaScript are exposed as ordinary public files without rewrite or web-server dependencies.
 
 ## Section 3 — Downstream compatibility
 
