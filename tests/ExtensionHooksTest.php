@@ -50,6 +50,7 @@ return [
     'auth' => ['enabled' => false],
     'plugins' => ['enabled' => ['example']],
     'navigation' => [['label' => 'Home', 'path' => '']],
+    'footer_navigation' => [['label' => 'Docs', 'path' => 'docs']],
 ];
 PHP);
 write_fixture($root . '/config/routes.php', <<<'PHP'
@@ -60,6 +61,7 @@ PHP);
 write_fixture($root . '/app/Views/layouts/base.php', <<<'PHP'
 SITE:<?= htmlspecialchars($site['name'], ENT_QUOTES, 'UTF-8') ?>
 NAV:<?php foreach ($navigation as $item): ?>[<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
+FOOTER:<?php foreach ($footer_navigation as $item): ?>[<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
 STYLES:<?php foreach ($extension_styles as $style): ?>[<?= htmlspecialchars($style, ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
 SCRIPTS:<?php foreach ($extension_scripts as $script): ?>[<?= htmlspecialchars($script, ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
 PHP);
@@ -75,6 +77,10 @@ pk_register_filter('site.metadata', static function (array $site): array {
 });
 pk_register_filter('navigation.items', static function (array $items): array {
     $items[] = ['label' => 'Plugin item', 'path' => 'example'];
+    return $items;
+});
+pk_register_filter('footer.navigation', static function (array $items): array {
+    $items[] = ['label' => 'Plugin footer', 'path' => 'example-docs'];
     return $items;
 });
 pk_register_filter('assets.styles', static function (array $styles): array {
@@ -95,6 +101,7 @@ ok($response->status() === 200, 'fixture page renders through kernel');
 ok(str_contains($body, 'SITE:Filtered Fixture'), 'plugin can filter site metadata');
 ok(str_contains($body, '[Home]'), 'empty internal path remains a valid home navigation item');
 ok(str_contains($body, '[Plugin item]'), 'plugin can filter navigation items');
+ok(str_contains($body, '[Plugin footer]'), 'plugin can filter footer navigation items');
 ok(str_contains($body, '[/?page=assets/plugins/example/assets/example.css]'), 'plugin stylesheet route reaches view');
 ok(str_contains($body, '[/?page=assets/plugins/example/assets/example.js]'), 'plugin script route reaches view');
 

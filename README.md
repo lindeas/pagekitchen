@@ -21,7 +21,7 @@ The initial kernel now includes:
 - routed theme/plugin asset serving
 - optional contact-form plugin with CSRF protection and configurable delivery
 - dynamic sitemap and robots endpoints
-- neutral placeholder content
+- bundled documentation and starter content
 - fast standalone core smoke tests
 
 ## Downstream products

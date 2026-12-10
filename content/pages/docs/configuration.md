@@ -1,0 +1,49 @@
+---
+title: Configuration
+description: Configure PageKitchen site metadata, navigation, routing mode, and enabled plugins.
+slug: docs/configuration
+template: page
+status: published
+robots: index,follow
+---
+
+PageKitchen loads safe defaults from `config/pagekitchen.defaults.php`, then applies local overrides from `config/pagekitchen.conf.php`. The local file is ignored by git so deployment values and secrets stay out of the repository.
+
+## Site metadata
+
+The `site` section controls the base layout and generated metadata:
+
+- `name` and `slogan`
+- `base_url` for absolute canonical, sitemap, and social URLs
+- `language`
+- `favicon`, `logo_icon`, and optional social `image`
+- `footer_text`, plus optional `footer_credit` and `footer_credit_url`
+
+Paths such as `assets/favicon.svg` are relative to the application base path, not to the repository root.
+
+## Navigation
+
+Navigation entries use `path` for internal pages:
+
+```php
+'navigation' => [
+    ['label' => 'Docs', 'path' => 'docs'],
+    ['label' => 'Install', 'path' => 'docs/installation'],
+],
+```
+
+An absolute `url` may be used for external links. Internal links must use `path` so query mode and subdirectory deployments keep working. A separate `footer_navigation` list uses the same entry format and renders beside the footer text.
+
+## Routing mode
+
+The default mode is `query`, which supports URLs such as `index.php?page=docs/installation` without rewrite rules. `path` mode is optional and requires front-controller rewrites.
+
+## Plugins
+
+Plugins are enabled explicitly:
+
+```php
+'plugins' => ['enabled' => ['contact']],
+```
+
+A plugin is skipped when its declared database or auth requirement is disabled. See [plugins](index.php?page=docs/plugins) for the plugin contract.

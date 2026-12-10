@@ -18,15 +18,21 @@ return [
         'logo_icon' => 'assets/icon.svg',
         // Optional Open Graph image. Accepts an absolute URL or app-relative path.
         'image' => '',
-        // Plain-text footer line. Set to an empty string to omit it.
+        // Plain-text footer line. The credit may also carry a safe external URL.
         'footer_text' => 'Powered by PageKitchen.',
+        'footer_credit' => 'Built by Lindeas',
+        'footer_credit_url' => 'https://lindeas.com',
     ],
     // Internal items use `path`; external items may use an absolute `url` instead.
     'navigation' => [
         ['label' => 'About', 'path' => 'about'],
-        ['label' => 'Services', 'path' => 'services'],
-        ['label' => 'Pricing', 'path' => 'pricing'],
+        ['label' => 'Features', 'path' => 'features'],
+        ['label' => 'Docs', 'path' => 'docs'],
         ['label' => 'Resources', 'path' => 'resources'],
+    ],
+    'footer_navigation' => [
+        ['label' => 'Docs', 'path' => 'docs'],
+        ['label' => 'License', 'path' => 'license'],
     ],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],

@@ -39,7 +39,7 @@ A plugin whose declared capabilities are disabled is skipped rather than partial
 
 Plugin routes are path-first: `/<prefix>/<action>/<param...>`. Dispatchers receive structured context and must return `PageKitchen\Core\Response`. The `assets` and `resources` first path segments are reserved for core routes and cannot be registered by plugins.
 
-Core extension filters currently include `site.metadata`, `navigation.items`, `assets.styles`, and `assets.scripts`. Asset filters receive internal route paths built with `pk_plugin_asset_path()` or `pk_theme_asset_path()`; the core converts those paths through the active routing mode.
+Core extension filters currently include `site.metadata`, `navigation.items`, `footer.navigation`, `assets.styles`, and `assets.scripts`. Asset filters receive internal route paths built with `pk_plugin_asset_path()` or `pk_theme_asset_path()`; the core converts those paths through the active routing mode.
 
 Plugin classes may use the `PageKitchen\Plugins\<Name>\...` namespace. The first namespace segment maps to the lowercase kebab-case plugin directory; for example, `PageKitchen\Plugins\Contact\Controllers\ContactController` maps to `plugins/contact/Controllers/ContactController.php`. Class autoloading does not enable a plugin by itself.
 

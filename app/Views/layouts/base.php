@@ -8,9 +8,15 @@
 $site = $site ?? ['name' => 'PageKitchen', 'slogan' => '', 'language' => 'en'];
 $meta = $meta ?? [];
 $navigation = is_array($navigation ?? null) ? $navigation : [];
+$footerNavigation = is_array($footer_navigation ?? null) ? $footer_navigation : [];
 $siteName = (string)($site['name'] ?? 'PageKitchen');
 $siteSlogan = (string)($site['slogan'] ?? '');
 $footerText = trim((string)($site['footer_text'] ?? 'Powered by PageKitchen.'));
+$footerCredit = trim((string)($site['footer_credit'] ?? ''));
+$footerCreditUrl = trim((string)($site['footer_credit_url'] ?? ''));
+if (!preg_match('#^https?://#i', $footerCreditUrl)) {
+    $footerCreditUrl = '';
+}
 $seoTitle = trim((string)($meta['seo_title'] ?? ''));
 if ($seoTitle === '' && ($meta['slug'] ?? '') === 'home') {
     // The homepage title is normally the site name, not the content title.
@@ -47,34 +53,45 @@ if ($siteImage !== '') {
 $twitterCard = $ogImage !== '' ? 'summary_large_image' : 'summary';
 $extensionStyles = is_array($extension_styles ?? null) ? $extension_styles : [];
 $extensionScripts = is_array($extension_scripts ?? null) ? $extension_scripts : [];
-$navigationItems = [];
-foreach ($navigation as $item) {
-    $itemLabel = trim((string)($item['label'] ?? ''));
-    $itemPath = trim((string)($item['path'] ?? ''), '/');
-    $itemUrl = trim((string)($item['url'] ?? ''));
-    if ($itemLabel === '') {
-        continue;
+$buildNavigationItems = static function (array $items) use ($url_for, $currentPath): array {
+    $navigationItems = [];
+    foreach ($items as $item) {
+        $itemLabel = trim((string)($item['label'] ?? ''));
+        $itemPath = trim((string)($item['path'] ?? ''), '/');
+        $itemUrl = trim((string)($item['url'] ?? ''));
+        if ($itemLabel === '') {
+            continue;
+        }
+        $hasPath = array_key_exists('path', $item);
+        if ($hasPath) {
+            // A top-level path also owns its nested section, while the empty
+            // homepage path stays exact so it is not current everywhere.
+            $href = $url_for($itemPath);
+            if ($itemPath === '') {
+                $current = $currentPath === '' ? 'page' : false;
+            } elseif ($currentPath === $itemPath) {
+                $current = 'page';
+            } else {
+                $current = str_starts_with($currentPath, $itemPath . '/') ? 'location' : false;
+            }
+        } elseif (preg_match('#^https?://#i', $itemUrl)) {
+            // `url` is reserved for absolute external links. Internal links must
+            // use `path` so routing mode and subdirectory base paths stay correct.
+            $href = $itemUrl;
+            $current = false;
+        } else {
+            continue;
+        }
+        $navigationItems[] = [
+            'label' => $itemLabel,
+            'url' => $href,
+            'current' => $current,
+        ];
     }
-    $hasPath = array_key_exists('path', $item);
-    if ($hasPath) {
-        // An empty path is the homepage. Use the key's presence rather than
-        // its emptiness so `path => ''` remains a valid navigation entry.
-        $href = $url_for($itemPath);
-        $current = $currentPath === $itemPath;
-    } elseif (preg_match('#^https?://#i', $itemUrl)) {
-        // `url` is reserved for absolute external links. Internal links must
-        // use `path` so routing mode and subdirectory base paths stay correct.
-        $href = $itemUrl;
-        $current = false;
-    } else {
-        continue;
-    }
-    $navigationItems[] = [
-        'label' => $itemLabel,
-        'url' => $href,
-        'current' => $current,
-    ];
-}
+    return $navigationItems;
+};
+$navigationItems = $buildNavigationItems($navigation);
+$footerNavigationItems = $buildNavigationItems($footerNavigation);
 ?><!doctype html>
 <html lang="<?= htmlspecialchars($site['language'] ?? 'en', ENT_QUOTES, 'UTF-8') ?>">
 <head>
@@ -110,6 +127,7 @@ foreach ($navigation as $item) {
 <?php endforeach; ?>
 </head>
 <body>
+    <a class="skip-link" href="#content">Skip to content</a>
     <header class="site-header">
         <a class="brand" href="<?= htmlspecialchars($homeUrl, ENT_QUOTES, 'UTF-8') ?>">
 <?php if ($logoIcon !== ''): ?>
@@ -119,16 +137,32 @@ foreach ($navigation as $item) {
         </a>
         <nav aria-label="Main navigation">
 <?php foreach ($navigationItems as $item): ?>
-            <a href="<?= htmlspecialchars($item['url'], ENT_QUOTES, 'UTF-8') ?>"<?= $item['current'] ? ' aria-current="page"' : '' ?>><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></a>
+            <a href="<?= htmlspecialchars($item['url'], ENT_QUOTES, 'UTF-8') ?>"<?= $item['current'] ? ' aria-current="' . htmlspecialchars($item['current'], ENT_QUOTES, 'UTF-8') . '"' : '' ?>><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></a>
 <?php endforeach; ?>
         </nav>
     </header>
-    <main>
+    <main id="content">
         <?= $content ?? '' ?>
     </main>
     <footer class="site-footer">
+<?php if ($footerNavigationItems): ?>
+        <nav class="footer-nav" aria-label="Footer navigation">
+<?php foreach ($footerNavigationItems as $item): ?>
+            <a href="<?= htmlspecialchars($item['url'], ENT_QUOTES, 'UTF-8') ?>"<?= $item['current'] ? ' aria-current="' . htmlspecialchars($item['current'], ENT_QUOTES, 'UTF-8') . '"' : '' ?>><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></a>
+<?php endforeach; ?>
+        </nav>
+<?php endif; ?>
+<?php if ($footerText !== '' || $footerCredit !== ''): ?>
+        <p>
 <?php if ($footerText !== ''): ?>
-        <p><?= htmlspecialchars($footerText, ENT_QUOTES, 'UTF-8') ?></p>
+            <span><?= htmlspecialchars($footerText, ENT_QUOTES, 'UTF-8') ?></span>
+<?php endif; ?>
+<?php if ($footerCredit !== '' && $footerCreditUrl !== ''): ?>
+            <a href="<?= htmlspecialchars($footerCreditUrl, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') ?></a>
+<?php elseif ($footerCredit !== ''): ?>
+            <span><?= htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') ?></span>
+<?php endif; ?>
+        </p>
 <?php endif; ?>
     </footer>
 </body>

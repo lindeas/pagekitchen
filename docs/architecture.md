@@ -17,7 +17,7 @@ Public static requests do not initialize a database, auth session, migrations, o
 
 Themes own presentation and may override core or plugin views. Plugins own behavior and may register routes, hooks, filters, services, views, and assets. Product-specific behavior must remain downstream in product plugins, product themes, content, and configuration.
 
-Theme and plugin assets remain in their source folders and are exposed through validated asset routes. Enabled plugins may add stylesheets or scripts through `assets.styles` and `assets.scripts`; themes may link their own source-folder assets through `url_for(pk_theme_asset_path(...))`. The routes reject traversal and non-asset file types, so PHP source is not downloadable. Plugins may also adjust navigation and site metadata through documented filters.
+Theme and plugin assets remain in their source folders and are exposed through validated asset routes. Enabled plugins may add stylesheets or scripts through `assets.styles` and `assets.scripts`; themes may link their own source-folder assets through `url_for(pk_theme_asset_path(...))`. The routes reject traversal and non-asset file types, so PHP source is not downloadable. Plugins may also adjust header/footer navigation and site metadata through documented filters.
 
 ## Downstream ownership
 
@@ -25,7 +25,7 @@ PageKitchen is the upstream core. Downstream repositories may keep a full copy f
 
 ## SEO/content
 
-Markdown files use simple frontmatter for title, optional `seo_title`, description, template, publication state, robots metadata, and optional social image/type overrides. The base layout uses the site name as the homepage title unless `seo_title` says otherwise. The file path is the routing slug source of truth; a frontmatter `slug` value cannot contradict it. `/sitemap.xml` and `/robots.txt` are generated dynamically from configuration. `scripts/generate-sitemap.php` remains available when a static sitemap export is explicitly wanted; because that file shadows the dynamic endpoint, use it only for deliberate static deployments.
+Markdown files use simple frontmatter for title, optional `seo_title`, description, template, publication state, robots metadata, and optional social image/type overrides. The base layout uses the site name as the homepage title unless `seo_title` says otherwise. The file path is the routing slug source of truth; a frontmatter `slug` value cannot contradict it. Safe Markdown links may target root paths, fragments, `?page=`/`index.php?page=` query routes, and approved external schemes. `/sitemap.xml` and `/robots.txt` are generated dynamically from configuration. `scripts/generate-sitemap.php` remains available when a static sitemap export is explicitly wanted; because that file shadows the dynamic endpoint, use it only for deliberate static deployments.
 
 ## Routing and plugins
 
@@ -41,7 +41,7 @@ Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names ar
 
 ## Configuration-facing presentation
 
-`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, and `site.footer_text` drive the base layout. `navigation` is a top-level list of `label`/`path` items for internal pages; an absolute `url` may be used instead for external links. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
+`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, `site.footer_text`, optional `site.footer_credit`, and optional `site.footer_credit_url` drive the base layout. `navigation` and `footer_navigation` are top-level lists of `label`/`path` items for internal pages; an absolute `url` may be used instead for external links. Plugins can adjust them through `navigation.items` and `footer.navigation`. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
 
 ## Testing
 

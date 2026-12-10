@@ -42,9 +42,11 @@ ok(!str_contains($unsafe, '<script>'), 'raw script tag never reaches output');
 ok(str_contains($unsafe, '&lt;script&gt;'), 'raw HTML remains visible as escaped text');
 ok(!str_contains($unsafe, '<img src="data:'), 'data URL image is not emitted');
 
-$safe = Markdown::toHtml("[site](https://example.com)\n\n[local](/about)\n\n[mail](mailto:test@example.com)");
+$safe = Markdown::toHtml("[site](https://example.com)\n\n[local](/about)\n\n[query](?page=docs/installation)\n\n[index](index.php?page=docs)\n\n[mail](mailto:test@example.com)");
 ok(str_contains($safe, 'href="https://example.com"'), 'https link is allowed');
 ok(str_contains($safe, 'href="/about"'), 'local path link is allowed');
+ok(str_contains($safe, 'href="?page=docs/installation"'), 'query-mode internal link is allowed');
+ok(str_contains($safe, 'href="index.php?page=docs"'), 'index query-route link is allowed');
 ok(str_contains($safe, 'href="mailto:test@example.com"'), 'mailto link is allowed');
 
 $code = Markdown::toHtml("```\n<strong>literal</strong>\n```\n");

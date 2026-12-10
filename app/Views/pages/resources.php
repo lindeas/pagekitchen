@@ -6,7 +6,12 @@
 <?php else: ?>
     <ul class="resource-list">
 <?php foreach ($resources as $resource): ?>
-        <li><a href="<?= htmlspecialchars($url_for('resources/' . $resource['meta']['slug']), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($resource['meta']['title'], ENT_QUOTES, 'UTF-8') ?></a></li>
+        <li>
+            <a href="<?= htmlspecialchars($url_for('resources/' . $resource['meta']['slug']), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($resource['meta']['title'], ENT_QUOTES, 'UTF-8') ?></a>
+<?php if (trim((string)($resource['meta']['description'] ?? '')) !== ''): ?>
+            <p><?= htmlspecialchars($resource['meta']['description'], ENT_QUOTES, 'UTF-8') ?></p>
+<?php endif; ?>
+        </li>
 <?php endforeach; ?>
     </ul>
 <?php endif; ?>

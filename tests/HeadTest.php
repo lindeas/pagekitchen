@@ -38,17 +38,24 @@ $view->share('site', [
     'base_url' => 'https://example.test/pagekitchen',
     'favicon' => 'assets/favicon.svg',
     'logo_icon' => 'assets/icon.svg',
-    'footer_text' => 'Built with Example',
+    'footer_text' => 'Powered by Fixture.',
+    'footer_credit' => 'Built by Example',
+    'footer_credit_url' => 'https://example.test',
 ]);
 $view->share('base_path', '/pagekitchen');
 $view->share('current_path', '/about');
 $view->share('url_for', fn(string $path = ''): string => '/pagekitchen/?page=' . $path);
 $view->share('navigation', [
     ['label' => 'About', 'path' => 'about'],
+    ['label' => 'Docs', 'path' => 'docs'],
     ['label' => 'Contact', 'path' => 'contact'],
     ['label' => 'Demo', 'url' => 'https://meet.example.test'],
     ['label' => 'Bad', 'url' => 'javascript:alert(1)'],
     ['label' => '', 'path' => 'ignored'],
+]);
+$view->share('footer_navigation', [
+    ['label' => 'Docs', 'path' => 'docs'],
+    ['label' => 'License', 'path' => 'license'],
 ]);
 $view->share('extension_styles', ['/pagekitchen/?page=assets/themes/custom/assets/theme.css']);
 $view->share('extension_scripts', ['/pagekitchen/?page=assets/plugins/example/assets/example.js']);
@@ -80,9 +87,22 @@ ok(str_contains($html, 'href="/pagekitchen/?page=contact"'), 'configured navigat
 ok(str_contains($html, 'href="https://meet.example.test"'), 'external navigation URL renders');
 ok(!str_contains($html, 'javascript:alert'), 'unsafe external navigation URL is skipped');
 ok(!str_contains($html, '>ignored<'), 'empty navigation label is skipped');
-ok(str_contains($html, '<p>Built with Example</p>'), 'configured footer text renders');
+ok(str_contains($html, 'Powered by Fixture.'), 'configured footer text renders');
+ok(str_contains($html, '<a href="https://example.test">Built by Example</a>'), 'configured linked footer credit renders');
+ok(str_contains($html, 'class="skip-link" href="#content"'), 'skip-to-content link renders');
+ok(str_contains($html, '<main id="content">'), 'main content has skip target');
+ok(str_contains($html, 'class="footer-nav"'), 'footer navigation renders');
+ok(str_contains($html, 'href="/pagekitchen/?page=license"'), 'configured footer link renders');
 ok(str_contains($html, '<link rel="stylesheet" href="/pagekitchen/?page=assets/themes/custom/assets/theme.css"'), 'extension stylesheet renders after base stylesheet');
 ok(str_contains($html, '<script src="/pagekitchen/?page=assets/plugins/example/assets/example.js" defer></script>'), 'extension script renders with deferred loading');
+
+$view->share('current_path', '/docs/installation');
+$nestedHtml = $view->renderPartial('layouts/base', [
+    'content' => '<p>Nested docs</p>',
+    'title' => 'Installation',
+    'meta' => ['description' => 'Nested page.'],
+]);
+ok(str_contains($nestedHtml, 'href="/pagekitchen/?page=docs" aria-current="location"'), 'nested page marks section navigation current');
 
 $homeHtml = $view->renderPartial('layouts/base', [
     'content' => '<main>Home</main>',
@@ -112,6 +132,13 @@ $noIconHtml = $view->renderPartial('layouts/base', [
     'site' => ['name' => 'No Icon Site', 'logo_icon' => ''],
 ]);
 ok(!str_contains($noIconHtml, 'brand-icon'), 'empty logo_icon omits the brand image');
+
+$unsafeFooterHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Footer</main>',
+    'title' => 'Footer',
+    'site' => ['name' => 'Unsafe Footer', 'footer_text' => 'Powered by Fixture.', 'footer_credit' => 'Unsafe', 'footer_credit_url' => 'javascript:alert(1)'],
+]);
+ok(!str_contains($unsafeFooterHtml, 'javascript:alert'), 'unsafe footer credit URL is not emitted');
 
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

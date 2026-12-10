@@ -18,6 +18,8 @@
 1. 🔴 **Implement optional database module** — add a database-disabled default, explicit connection configuration, migration ownership rules, and SQLite-first verification.
 2. 🔴 **Implement optional authentication module** — add authentication as a disabled-by-default module with clear boundaries and no mandatory database dependency for the static core.
 4. ✅ **Add automated core smoke tests** — cover routing modes, content loading, markdown safety, redirects, and sitemap generation with fast standalone PHP tests.
+15. 🔴 **Add route-aware Markdown links** — replace hard-coded `index.php?page=...` destinations with internal route targets resolved through the active URL builder, so bundled content works in query mode, path mode, and subdirectories.
+16. 🔴 **Cover path routing mode in tests** — extend standalone routing and view checks so clean-path URL generation and nested-page navigation are verified, not only query mode.
 
 ## Section 2 — Modules and plugins
 

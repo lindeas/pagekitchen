@@ -85,10 +85,13 @@ final class Markdown
         return preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text);
     }
 
-    /** Allow local fragments/paths and a short list of external schemes. */
+    /** Allow local fragments/paths, query routes, and safe external schemes. */
     private static function safeUrl(string $url): bool
     {
-        if (str_starts_with($url, '/') || str_starts_with($url, '#')) {
+        if (str_starts_with($url, '/')
+            || str_starts_with($url, '#')
+            || str_starts_with($url, '?page=')
+            || str_starts_with($url, 'index.php?page=')) {
             return true;
         }
         $scheme = strtolower((string)parse_url($url, PHP_URL_SCHEME));
