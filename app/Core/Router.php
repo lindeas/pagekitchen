@@ -69,7 +69,7 @@ final class Router
             return $this->call($handler, $kernel, $params);
         }
 
-        return new Response($kernel->view()->render('errors/404', ['title' => 'Page not found']), 404, $kernel->securityHeaders());
+        return $kernel->notFoundResponse();
     }
 
 

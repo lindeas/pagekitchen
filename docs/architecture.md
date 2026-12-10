@@ -19,7 +19,7 @@ Themes may override views. Plugins may register routes, hooks, assets, and optio
 
 ## SEO/content
 
-Markdown files use simple frontmatter for title, description, template, publication state, and robots metadata. The file path is the routing slug source of truth; a frontmatter `slug` value cannot contradict it. `/sitemap.xml` and `/robots.txt` are generated dynamically from configuration. `scripts/generate-sitemap.php` remains available when a static sitemap export is explicitly wanted; because that file shadows the dynamic endpoint, use it only for deliberate static deployments.
+Markdown files use simple frontmatter for title, optional `seo_title`, description, template, publication state, robots metadata, and optional social image/type overrides. The base layout uses the site name as the homepage title unless `seo_title` says otherwise. The file path is the routing slug source of truth; a frontmatter `slug` value cannot contradict it. `/sitemap.xml` and `/robots.txt` are generated dynamically from configuration. `scripts/generate-sitemap.php` remains available when a static sitemap export is explicitly wanted; because that file shadows the dynamic endpoint, use it only for deliberate static deployments.
 
 ## Routing and plugins
 
@@ -29,7 +29,11 @@ The default `query` route mode accepts legacy-compatible query URLs such as `?pa
 
 Plugins are discovered from `plugins/<name>/plugin.json`, loaded only when listed in `plugins.enabled`, and skipped when declared capabilities such as database or auth are disabled.
 
-Plugin bootstrap helpers use the `pk_` prefix. Legacy TotalMeet helper names are a downstream compatibility concern and are not part of the neutral core contract.
+Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names are a downstream compatibility concern and are not part of the neutral core contract.
+
+## Configuration-facing presentation
+
+`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, and `site.footer_text` drive the base layout. `navigation` is a top-level list of `label`/`path` items; local configuration may replace the default list. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
 
 ## Testing
 

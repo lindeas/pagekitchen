@@ -35,7 +35,7 @@ final class ResourceController
     {
         $page = $this->kernel->content()->find('resources/' . $slug);
         if (!$page || ($page['meta']['status'] ?? '') !== 'published') {
-            return new Response($this->kernel->view()->render('errors/404', ['title' => 'Page not found']), 404, $this->kernel->securityHeaders());
+            return $this->kernel->notFoundResponse();
         }
         $page['meta']['canonical'] = $this->kernel->absoluteUrlFor('resources/' . $slug);
         $body = $this->kernel->view()->render('pages/' . $page['meta']['template'], [

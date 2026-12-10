@@ -4,8 +4,8 @@
 >
 > **Placement rules:** a task lives in the section of the thing it changes.
 > Core runtime work belongs in Foundation. Reusable product capabilities
-> belong in Modules and plugins. Compatibility work belongs in TotalMeet
-> retrofit. Numbers are stable ids inside this file; never renumber when
+> belong in Modules and plugins. Compatibility work belongs in Downstream
+> compatibility. Numbers are stable ids inside this file; never renumber when
 > moving items, and never reference another task by number in item text.
 >
 > **Item style:** title plus one or two short sentences describing what
@@ -27,9 +27,9 @@
 7. 🔴 **Extract neutral register plugin** — package registration behavior separately from core authentication and document its required capabilities.
 8. 🔴 **Extract neutral notifications plugin** — package reusable notification behavior separately from core authentication and email delivery.
 
-## Section 3 — TotalMeet retrofit
+## Section 3 — Downstream compatibility
 
-9. 🔴 **Map TotalMeet migration history** — inventory existing migration files and define how their ownership maps to PageKitchen and downstream plugins.
+9. 🔴 **Map downstream migration history** — inventory existing downstream migration files and define how their ownership maps to PageKitchen and plugins.
 10. 🔴 **Build legacy hook compatibility bridge** — preserve legacy hook names and behavior where needed while moving downstream code to the neutral plugin API.
-11. 🔴 **Build legacy page/action routing adapter** — support TotalMeet page and action routing expectations during migration without weakening method-aware core routing.
+11. 🔴 **Build legacy page/action routing adapter** — support legacy page and action routing expectations during migration without weakening method-aware core routing.
 12. 🔴 **Verify asset path compatibility** — confirm legacy and nested asset URLs continue to resolve when PageKitchen is exposed as a root or subdirectory deployment.

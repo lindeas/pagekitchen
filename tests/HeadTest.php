@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Base layout head and navigation tests.
+ *
+ * Verifies that the rendered shell escapes configured values, emits the
+ * expected metadata, respects the configured favicon path, and builds links
+ * through the shared URL generator.
+ *
+ * Run: php tests/HeadTest.php
+ */
+
+require_once dirname(__DIR__) . '/app/bootstrap.php';
+
+use PageKitchen\Core\View;
+
+$passed = 0;
+$failed = 0;
+
+function ok(bool $condition, string $name): void
+{
+    global $passed, $failed;
+    if ($condition) {
+        $passed++;
+        echo "PASS  {$name}\n";
+    } else {
+        $failed++;
+        echo "FAIL  {$name}\n";
+    }
+}
+
+$view = new View(dirname(__DIR__), 'base');
+$view->share('site', [
+    'name' => 'Example <Site>',
+    'slogan' => 'A test site.',
+    'language' => 'en',
+    'base_url' => 'https://example.test/pagekitchen',
+    'favicon' => 'assets/favicon.svg',
+    'logo_icon' => 'assets/icon.svg',
+    'footer_text' => 'Built with Example',
+]);
+$view->share('base_path', '/pagekitchen');
+$view->share('current_path', '/about');
+$view->share('url_for', fn(string $path = ''): string => '/pagekitchen/?page=' . $path);
+$view->share('navigation', [
+    ['label' => 'About', 'path' => 'about'],
+    ['label' => 'Contact', 'path' => 'contact'],
+    ['label' => '', 'path' => 'ignored'],
+]);
+
+$html = $view->renderPartial('layouts/base', [
+    'content' => '<main>Body</main>',
+    'title' => 'About',
+    'meta' => [
+        'description' => 'Page description.',
+        'robots' => 'noindex,nofollow',
+        'canonical' => 'https://example.test/pagekitchen/?page=about',
+    ],
+]);
+
+ok(str_contains($html, '<html lang="en">'), 'document language renders');
+ok(str_contains($html, '<title>About — Example &lt;Site&gt;</title>'), 'title combines page and escaped site name');
+ok(str_contains($html, '<meta name="description" content="Page description."'), 'page description renders');
+ok(str_contains($html, '<meta name="robots" content="noindex,nofollow"'), 'robots metadata renders');
+ok(str_contains($html, '<link rel="icon" href="/pagekitchen/assets/favicon.svg"'), 'configured favicon path gets base path');
+ok(str_contains($html, '<img class="brand-icon" src="/pagekitchen/assets/icon.svg"'), 'configured brand icon gets base path');
+ok(str_contains($html, '<span>Example &lt;Site&gt;</span>'), 'brand site name remains visible');
+ok(str_contains($html, '<link rel="canonical" href="https://example.test/pagekitchen/?page=about"'), 'canonical URL renders');
+ok(str_contains($html, '<meta property="og:site_name" content="Example &lt;Site&gt;"'), 'Open Graph site name renders escaped');
+ok(str_contains($html, '<meta property="og:title" content="About — Example &lt;Site&gt;"'), 'Open Graph title renders escaped');
+ok(str_contains($html, '<meta property="og:url" content="https://example.test/pagekitchen/?page=about"'), 'Open Graph URL renders');
+ok(str_contains($html, '<meta name="twitter:card" content="summary"'), 'Twitter card metadata renders');
+ok(str_contains($html, 'href="/pagekitchen/?page=about" aria-current="page"'), 'current navigation item is marked');
+ok(str_contains($html, 'href="/pagekitchen/?page=contact"'), 'configured navigation item renders');
+ok(!str_contains($html, '>ignored<'), 'empty navigation label is skipped');
+ok(str_contains($html, '<p>Built with Example</p>'), 'configured footer text renders');
+
+$homeHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Home</main>',
+    'title' => 'PageKitchen',
+    'meta' => ['slug' => 'home', 'description' => 'Home description.'],
+]);
+ok(str_contains($homeHtml, '<title>Example &lt;Site&gt;</title>'), 'homepage title uses configured site name');
+
+$seoTitleHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Custom</main>',
+    'title' => 'Visible title',
+    'meta' => ['seo_title' => 'Search title', 'description' => 'Description.'],
+]);
+ok(str_contains($seoTitleHtml, '<title>Search title — Example &lt;Site&gt;</title>'), 'seo_title can override visible title in metadata');
+
+$imageHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Image</main>',
+    'title' => 'Image page',
+    'meta' => ['image' => 'assets/og.png', 'description' => 'Image description.'],
+]);
+ok(str_contains($imageHtml, '<meta property="og:image" content="https://example.test/pagekitchen/assets/og.png"'), 'relative social image resolves against configured base URL');
+ok(str_contains($imageHtml, '<meta name="twitter:card" content="summary_large_image"'), 'social card upgrades when an image exists');
+
+$noIconHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>No icon</main>',
+    'title' => 'No icon',
+    'site' => ['name' => 'No Icon Site', 'logo_icon' => ''],
+]);
+ok(!str_contains($noIconHtml, 'brand-icon'), 'empty logo_icon omits the brand image');
+
+echo "Results: {$passed} passed, {$failed} failed\n";
+exit($failed > 0 ? 1 : 0);

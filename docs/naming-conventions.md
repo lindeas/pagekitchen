@@ -1,6 +1,6 @@
 # Naming conventions
 
-These conventions apply to PageKitchen and should be used by downstream TotalMeet, Jilo Web, and Lindeas code when they adopt the shared core.
+These conventions apply to PageKitchen and may be adopted by downstream projects that use the shared core.
 
 ## PHP classes
 

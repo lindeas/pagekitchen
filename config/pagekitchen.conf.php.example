@@ -13,6 +13,20 @@ return [
         'slogan' => 'Built with PageKitchen',
         'base_url' => 'https://example.com',
         'language' => 'en',
+        // Paths below the application base path. Set either to an empty string to omit it.
+        'favicon' => 'assets/favicon.svg',
+        'logo_icon' => 'assets/icon.svg',
+        // Optional Open Graph image. Accepts an absolute URL or app-relative path.
+        'image' => '',
+        // Plain-text footer line. Set to an empty string to omit it.
+        'footer_text' => 'Powered by PageKitchen.',
+    ],
+    'navigation' => [
+        ['label' => 'About', 'path' => 'about'],
+        ['label' => 'Services', 'path' => 'services'],
+        ['label' => 'Pricing', 'path' => 'pricing'],
+        ['label' => 'Resources', 'path' => 'resources'],
+        ['label' => 'Contact', 'path' => 'contact'],
     ],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],

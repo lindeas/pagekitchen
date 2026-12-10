@@ -84,6 +84,7 @@ final class ContentRepository
         }
         $meta += [
             'title' => ucfirst(str_replace('-', ' ', basename($slug))),
+            'seo_title' => '',
             'description' => '',
             'slug' => $slug,
             'template' => 'page',

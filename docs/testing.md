@@ -40,20 +40,21 @@ to simulate web-server state. Keep that simulation explicit in the test.
 
 ## Current coverage
 
-| File                      | Verifies                                             |
-|---------------------------|------------------------------------------------------|
-| `MarkdownTest`            | formatting subset, escaping, unsafe URL handling     |
-| `ContentRepositoryTest`   | frontmatter, nested content, path traversal refusal  |
-| `PluginAndViewTest`       | plugin capabilities, manifests, theme fallback       |
-| `RoutingTest`             | query mode, subdirectories, methods, redirects       |
-| `SitemapGeneratorTest`    | published URL inventory and XML generation           |
+| File                      | Verifies                                                       |
+|---------------------------|----------------------------------------------------------------|
+| `MarkdownTest`            | formatting subset, escaping, unsafe URL handling               |
+| `ContentRepositoryTest`   | frontmatter, nested content, path traversal refusal            |
+| `PluginAndViewTest`       | plugin capabilities, manifests, config merge, theme fallback   |
+| `HeadTest`                | metadata, escaping, favicon, brand icon, navigation            |
+| `RoutingTest`             | query mode, subdirectories, methods, redirects                 |
+| `SitemapGeneratorTest`    | published URL inventory and XML generation                     |
 
 Coverage is still thin for full response-header behavior, hook/filter ordering,
 and end-to-end web-server execution. Add focused tests when those areas change.
 
 ## Why not PHPUnit here?
 
-PHPUnit is useful in TotalMeet because that application already carries a
+PHPUnit can be useful in larger downstream applications that already carry a
 larger test and dependency setup. PageKitchen's core is intentionally smaller:
 it has no Composer requirement, no database requirement, and no framework.
 Standalone scripts give enough isolation and fast feedback without making a

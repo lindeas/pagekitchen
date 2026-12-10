@@ -43,6 +43,9 @@ final class Kernel
         $request = $this->normalizeQueryRoute($request);
         $this->request = $request;
         $this->view->share('base_path', $request->basePath);
+        $this->view->share('site', $this->config->get('site'));
+        $this->view->share('navigation', $this->config->get('navigation', []));
+        $this->view->share('current_path', $request->path);
         $this->view->share('url_for', fn(string $path = ''): string => $this->urlFor($path));
         $routes = require $this->root . '/config/routes.php';
         $redirects = is_file($this->root . '/config/redirects.php') ? require $this->root . '/config/redirects.php' : [];
@@ -129,6 +132,23 @@ final class Kernel
             return $configured;
         }
         return '';
+    }
+
+    /**
+     * Render the shared 404 response.
+     * Centralizing it keeps site metadata and noindex behavior consistent
+     * across controllers and the router.
+     */
+    public function notFoundResponse(): Response
+    {
+        return new Response(
+            $this->view->render('errors/404', [
+                'title' => 'Page not found',
+                'meta' => ['robots' => 'noindex,nofollow'],
+            ]),
+            404,
+            $this->securityHeaders()
+        );
     }
 
     public function securityHeaders(): array

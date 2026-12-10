@@ -53,6 +53,8 @@ location ~ \.php$ {
 
 Set `site.base_url` in `config/pagekitchen.conf.php`. `/sitemap.xml` and `/robots.txt` are then generated dynamically. `scripts/generate-sitemap.php` is optional for deliberate static exports.
 
+Site presentation is also configuration-driven: `site.name`, `site.slogan`, `site.language`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, and `site.footer_text` feed the base layout, while the top-level `navigation` list controls the default navigation items. Content frontmatter may override page-specific SEO fields such as `title`, `seo_title`, `description`, `robots`, `status`, `image`, and `og_type`.
+
 
 ## Web-server neutrality rule
 

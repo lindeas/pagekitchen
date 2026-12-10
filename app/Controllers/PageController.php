@@ -32,9 +32,10 @@ final class PageController
     {
         $page = $this->kernel->content()->find($slug);
         if (!$page || ($page['meta']['status'] ?? '') !== 'published') {
-            return new Response($this->kernel->view()->render('errors/404', ['title' => 'Page not found']), 404, $this->kernel->securityHeaders());
+            return $this->kernel->notFoundResponse();
         }
-        $contentPath = $slug === '' ? '' : $slug;
+        // `home` and the empty slug are two URLs for the same canonical page.
+        $contentPath = in_array($slug, ['', 'home'], true) ? '' : $slug;
         $page['meta']['canonical'] = $this->kernel->absoluteUrlFor($contentPath);
         $body = $this->kernel->view()->render('pages/' . $page['meta']['template'], [
             'page' => $page,

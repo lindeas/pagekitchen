@@ -1,5 +1,7 @@
 # PageKitchen
 
+![PageKitchen logo](public_html/assets/logo.svg)
+
 PageKitchen is a lightweight, static-first PHP foundation for websites and web applications.
 
 It is designed to run a basic public website without SQLite, a database server, sessions, authentication, or plugins. Optional database, authentication, plugin, and administrative layers can be added by downstream applications.
@@ -50,8 +52,6 @@ Composer, a database, or network access. See [docs/testing.md](docs/testing.md).
 See:
 
 - [docs/architecture.md](docs/architecture.md)
-- [docs/extraction-manifest.md](docs/extraction-manifest.md)
-- [docs/retrofit-totalmeet.md](docs/retrofit-totalmeet.md)
 - [docs/testing.md](docs/testing.md)
 
 ## License
