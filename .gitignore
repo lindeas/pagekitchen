@@ -1,0 +1,5 @@
+/config/*.conf.php
+/public_html/sitemap.xml
+/data/
+/vendor/
+/coverage/

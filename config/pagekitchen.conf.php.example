@@ -1,0 +1,15 @@
+<?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+return [
+    'site' => [
+        'name' => 'Example Site',
+        'slogan' => 'Built with PageKitchen',
+        'base_url' => 'https://example.com',
+        'language' => 'en',
+    ],
+    'theme' => 'base',
+    'database' => ['enabled' => false],
+    'auth' => ['enabled' => false],
+    'plugins' => ['enabled' => []],
+];

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [L]

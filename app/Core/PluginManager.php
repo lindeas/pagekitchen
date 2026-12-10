@@ -1,0 +1,68 @@
+<?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+namespace PageKitchen\Core;
+
+final class PluginManager
+{
+    private array $loaded = [];
+
+    public function __construct(private string $pluginsRoot, private Config $config) {}
+
+    public function loadEnabled(): void
+    {
+        $enabled = $this->config->get('plugins.enabled', []);
+        if (!is_array($enabled)) {
+            return;
+        }
+        foreach ($enabled as $name) {
+            $this->load((string)$name);
+        }
+    }
+
+    public function load(string $name): bool
+    {
+        if (!preg_match('/^[a-z0-9][a-z0-9-]*$/', $name)) {
+            return false;
+        }
+        $dir = $this->pluginsRoot . '/' . $name;
+        $manifestFile = $dir . '/plugin.json';
+        if (!is_file($manifestFile)) {
+            return false;
+        }
+        $manifest = json_decode((string)file_get_contents($manifestFile), true);
+        if (!is_array($manifest)) {
+            throw new \RuntimeException('Invalid plugin manifest: ' . $name);
+        }
+        if (!$this->capabilitiesSatisfied($manifest['requires'] ?? [])) {
+            return false;
+        }
+        $bootstrap = $dir . '/bootstrap.php';
+        if (is_file($bootstrap)) {
+            require_once $bootstrap;
+        }
+        $this->loaded[$name] = ['path' => $dir, 'manifest' => $manifest];
+        return true;
+    }
+
+    private function capabilitiesSatisfied(array $requires): bool
+    {
+        foreach ($requires as $capability => $needed) {
+            if (!$needed) {
+                continue;
+            }
+            if ($capability === 'database' && !$this->config->get('database.enabled', false)) {
+                return false;
+            }
+            if ($capability === 'auth' && !$this->config->get('auth.enabled', false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public function loaded(): array
+    {
+        return $this->loaded;
+    }
+}
