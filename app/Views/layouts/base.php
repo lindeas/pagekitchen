@@ -45,17 +45,34 @@ if ($siteImage !== '') {
     }
 }
 $twitterCard = $ogImage !== '' ? 'summary_large_image' : 'summary';
+$extensionStyles = is_array($extension_styles ?? null) ? $extension_styles : [];
+$extensionScripts = is_array($extension_scripts ?? null) ? $extension_scripts : [];
 $navigationItems = [];
 foreach ($navigation as $item) {
     $itemLabel = trim((string)($item['label'] ?? ''));
     $itemPath = trim((string)($item['path'] ?? ''), '/');
-    if ($itemLabel === '' || $itemPath === '') {
+    $itemUrl = trim((string)($item['url'] ?? ''));
+    if ($itemLabel === '') {
+        continue;
+    }
+    $hasPath = array_key_exists('path', $item);
+    if ($hasPath) {
+        // An empty path is the homepage. Use the key's presence rather than
+        // its emptiness so `path => ''` remains a valid navigation entry.
+        $href = $url_for($itemPath);
+        $current = $currentPath === $itemPath;
+    } elseif (preg_match('#^https?://#i', $itemUrl)) {
+        // `url` is reserved for absolute external links. Internal links must
+        // use `path` so routing mode and subdirectory base paths stay correct.
+        $href = $itemUrl;
+        $current = false;
+    } else {
         continue;
     }
     $navigationItems[] = [
         'label' => $itemLabel,
-        'url' => $url_for($itemPath),
-        'current' => $currentPath === $itemPath,
+        'url' => $href,
+        'current' => $current,
     ];
 }
 ?><!doctype html>
@@ -85,6 +102,12 @@ foreach ($navigation as $item) {
 <?php endif; ?>
     <meta name="twitter:card" content="<?= htmlspecialchars($twitterCard, ENT_QUOTES, 'UTF-8') ?>">
     <link rel="stylesheet" href="<?= $basePathEscaped ?>/assets/base.css">
+<?php foreach ($extensionStyles as $styleUrl): ?>
+    <link rel="stylesheet" href="<?= htmlspecialchars($styleUrl, ENT_QUOTES, 'UTF-8') ?>">
+<?php endforeach; ?>
+<?php foreach ($extensionScripts as $scriptUrl): ?>
+    <script src="<?= htmlspecialchars($scriptUrl, ENT_QUOTES, 'UTF-8') ?>" defer></script>
+<?php endforeach; ?>
 </head>
 <body>
     <header class="site-header">

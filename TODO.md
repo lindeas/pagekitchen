@@ -26,7 +26,8 @@
 7. 🔴 **Extract neutral register plugin** — package registration behavior separately from core authentication and document its required capabilities.
 8. 🔴 **Extract neutral notifications plugin** — package reusable notification behavior separately from core authentication and email delivery.
 3. ✅ **Implement contact email delivery and CSRF protection** — move the contact flow into an optional plugin, validate input, protect POSTs, and deliver through configurable mail transports.
-13. 🔴 **Implement plugin asset publishing** — define how plugin CSS and JavaScript are exposed as ordinary public files without rewrite or web-server dependencies.
+13. ✅ **Implement routed plugin/theme asset serving** — expose extension assets from source folders through validated routes without copying files into `public_html`.
+14. ✅ **Implement first-class theme extension points** — add plugin-view overrides, extension asset filters, and navigation/site metadata filters.
 
 ## Section 3 — Downstream compatibility
 

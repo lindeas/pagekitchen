@@ -36,6 +36,36 @@ final class View
     }
 
     /**
+     * Render a plugin-owned template with theme override support.
+     * Plugin templates are namespaced below `plugins/<plugin>/` in theme
+     * directories so one theme can override several independent plugins
+     * without copying their PHP code.
+     */
+    public function renderPlugin(string $plugin, string $template, array $data = []): string
+    {
+        if (!preg_match('/^[a-z0-9][a-z0-9-]*$/', $plugin)) {
+            throw new \InvalidArgumentException('Invalid plugin name');
+        }
+        if (!preg_match('/^[a-z0-9][a-z0-9\/-]*$/', $template)) {
+            throw new \InvalidArgumentException('Invalid plugin template name');
+        }
+        $paths = [
+            $this->appRoot . '/themes/' . $this->theme . '/views/plugins/' . $plugin . '/' . $template . '.php',
+            $this->appRoot . '/plugins/' . $plugin . '/Views/' . $template . '.php',
+        ];
+        $data = array_merge($this->shared, $data);
+        foreach ($paths as $path) {
+            if (is_file($path)) {
+                extract($data, EXTR_SKIP);
+                ob_start();
+                require $path;
+                return (string)ob_get_clean();
+            }
+        }
+        throw new \RuntimeException('Plugin template not found: ' . $plugin . '/' . $template);
+    }
+
+    /**
      * Render a template without wrapping it in a layout.
      * The first existing file wins, so theme overrides beat core views.
      */

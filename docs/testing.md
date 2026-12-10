@@ -40,18 +40,19 @@ to simulate web-server state. Keep that simulation explicit in the test.
 
 ## Current coverage
 
-| File                      | Verifies                                                       |
-|---------------------------|----------------------------------------------------------------|
-| `MarkdownTest`            | formatting subset, escaping, unsafe URL handling               |
-| `ContentRepositoryTest`   | frontmatter, nested content, path traversal refusal            |
-| `PluginAndViewTest`       | plugin capabilities, manifests, config merge, theme fallback   |
-| `ContactPluginTest`       | contact form, CSRF, validation, honeypot, file delivery        |
-| `HeadTest`                | metadata, escaping, favicon, brand icon, navigation            |
-| `RoutingTest`             | query mode, subdirectories, methods, redirects                 |
-| `SitemapGeneratorTest`    | published URL inventory and XML generation                     |
+| File                    | Verifies                                                          |
+|-------------------------|-------------------------------------------------------------------|
+| `AssetServingTest`      | routed assets, enabled plugins, traversal and source protection   |
+| `ContactPluginTest`     | contact form, CSRF, validation, honeypot, delivery                |
+| `ContentRepositoryTest` | frontmatter, nested content, path traversal refusal               |
+| `ExtensionHooksTest`    | site, navigation, and asset filters through plugin boot           |
+| `HeadTest`              | metadata, escaping, brand assets, navigation, extension assets    |
+| `MarkdownTest`          | formatting subset, escaping, unsafe URL handling                  |
+| `PluginAndViewTest`     | plugin capabilities, config merge, theme/plugin view fallback     |
+| `RoutingTest`           | query mode, subdirectories, methods, redirects                    |
+| `SitemapGeneratorTest`  | published URL inventory and XML generation                        |
 
-Coverage is still thin for full response-header behavior, hook/filter ordering,
-and end-to-end web-server execution. Add focused tests when those areas change.
+Coverage is still thin for full response-header behavior and end-to-end web-server execution. Add focused tests when those areas change.
 
 ## Why not PHPUnit here?
 

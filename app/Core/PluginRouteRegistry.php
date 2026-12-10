@@ -13,6 +13,15 @@ namespace PageKitchen\Core;
 
 final class PluginRouteRegistry
 {
+    /**
+     * First path segments owned by core routes. Reserving them prevents a
+     * plugin prefix from intercepting extension assets or core resources.
+     */
+    private const RESERVED_PREFIXES = [
+        'assets',
+        'resources',
+    ];
+
     private static array $prefixes = [];
 
     public static function register(string $plugin, string $prefix, array $definition = []): void
@@ -20,6 +29,9 @@ final class PluginRouteRegistry
         $prefix = trim($prefix, '/');
         if ($prefix === '' || !preg_match('/^[a-z0-9][a-z0-9-]*$/', $prefix)) {
             throw new \InvalidArgumentException('Invalid plugin route prefix: ' . $prefix);
+        }
+        if (in_array($prefix, self::RESERVED_PREFIXES, true)) {
+            throw new \InvalidArgumentException('Plugin route prefix is reserved: ' . $prefix);
         }
         self::$prefixes[$prefix] = $definition + [
             'plugin' => $plugin,

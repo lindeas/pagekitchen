@@ -17,7 +17,9 @@ final class Kernel
     private Config $config;
     private View $view;
     private ContentRepository $content;
+    private ?PluginManager $plugins = null;
     private ?Request $request = null;
+    private array $site = [];
 
     public function __construct(private string $root)
     {
@@ -43,15 +45,28 @@ final class Kernel
         $request = $this->normalizeQueryRoute($request);
         $this->request = $request;
         $this->view->share('base_path', $request->basePath);
-        $this->view->share('site', $this->config->get('site'));
-        $this->view->share('navigation', $this->config->get('navigation', []));
         $this->view->share('current_path', $request->path);
-        $this->view->share('url_for', fn(string $path = ''): string => $this->urlFor($path));
         $routes = require $this->root . '/config/routes.php';
         $redirects = is_file($this->root . '/config/redirects.php') ? require $this->root . '/config/redirects.php' : [];
         $plugins = new PluginManager($this->root . '/plugins', $this->config);
         $plugins->loadEnabled();
+        $this->plugins = $plugins;
         Hooks::dispatch('kernel.plugins_loaded', ['manager' => $plugins]);
+
+        // Extension-facing values are shared only after plugins boot. That
+        // ordering lets enabled plugins adjust navigation and select their
+        // source-folder assets before any controller renders.
+        $filteredSite = Hooks::apply('site.metadata', $this->config->get('site'), ['kernel' => $this, 'request' => $request]);
+        $this->site = is_array($filteredSite) ? $filteredSite : (array)$this->config->get('site', []);
+        $navigation = Hooks::apply('navigation.items', $this->config->get('navigation', []), ['kernel' => $this, 'request' => $request]);
+        $styles = Hooks::apply('assets.styles', [], ['kernel' => $this, 'request' => $request]);
+        $scripts = Hooks::apply('assets.scripts', [], ['kernel' => $this, 'request' => $request]);
+        $this->view->share('site', $this->site);
+        $this->view->share('navigation', $navigation);
+        $this->view->share('url_for', fn(string $path = ''): string => $this->urlFor($path));
+        $this->view->share('extension_styles', $this->assetUrls(is_array($styles) ? $styles : []));
+        $this->view->share('extension_scripts', $this->assetUrls(is_array($scripts) ? $scripts : []));
+
         $router = new Router($routes, $redirects);
         Hooks::dispatch('kernel.request', ['request' => $request]);
         return $router->dispatch($request, $this);
@@ -60,8 +75,15 @@ final class Kernel
     public function config(): Config { return $this->config; }
     public function view(): View { return $this->view; }
     public function content(): ContentRepository { return $this->content; }
+    public function plugins(): ?PluginManager { return $this->plugins; }
     public function root(): string { return $this->root; }
     public function request(): ?Request { return $this->request; }
+
+    /** Filtered site metadata for the active request, with config as the pre-boot fallback. */
+    public function site(): array
+    {
+        return $this->site !== [] ? $this->site : (array)$this->config->get('site', []);
+    }
 
     public function urlFor(string $path = ''): string
     {
@@ -87,6 +109,22 @@ final class Kernel
             return $baseUrl . '/' . $path;
         }
         return $baseUrl . '/?page=' . $path;
+    }
+
+    /**
+     * Convert extension-supplied application paths into URLs. Asset routes
+     * serve files from plugin/theme source folders, so no copy step exists.
+     */
+    private function assetUrls(array $paths): array
+    {
+        $urls = [];
+        foreach ($paths as $path) {
+            if (!is_string($path) || trim($path) === '') {
+                continue;
+            }
+            $urls[] = $this->urlFor(ltrim($path, '/'));
+        }
+        return array_values(array_unique($urls));
     }
 
     private function normalizeQueryRoute(Request $request): Request

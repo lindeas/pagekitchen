@@ -62,6 +62,16 @@ ok(isset(PluginRouteRegistry::all()['plain']), 'loaded plugin bootstrap can regi
 ok(!isset(PluginRouteRegistry::all()['needs-db']), 'skipped plugin bootstrap never runs');
 ok(!$manager->load('../plain'), 'invalid plugin name is rejected');
 
+foreach (['assets', 'resources'] as $reservedPrefix) {
+    $reserved = false;
+    try {
+        PluginRouteRegistry::register('fixture', $reservedPrefix);
+    } catch (InvalidArgumentException) {
+        $reserved = true;
+    }
+    ok($reserved, 'core route prefix ' . $reservedPrefix . ' cannot be registered by a plugin');
+}
+
 $threw = false;
 try {
     $manager->load('broken');
@@ -80,6 +90,14 @@ file_put_contents($base . '/views-root/app/Views/fallback.php', 'fallback');
 $view = new View($base . '/views-root', 'custom');
 ok($view->renderPartial('test') === 'theme', 'theme override wins over core view');
 ok($view->renderPartial('fallback') === 'fallback', 'core view remains fallback');
+
+mkdir($base . '/views-root/plugins/example/Views', 0777, true);
+mkdir($base . '/views-root/themes/custom/views/plugins/example', 0777, true);
+file_put_contents($base . '/views-root/plugins/example/Views/panel.php', 'plugin view');
+file_put_contents($base . '/views-root/plugins/example/Views/fallback.php', 'plugin fallback');
+file_put_contents($base . '/views-root/themes/custom/views/plugins/example/panel.php', 'theme plugin override');
+ok($view->renderPlugin('example', 'panel') === 'theme plugin override', 'theme can override plugin view');
+ok($view->renderPlugin('example', 'fallback') === 'plugin fallback', 'plugin view remains fallback');
 
 $invalidTheme = false;
 try {

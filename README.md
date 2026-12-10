@@ -13,15 +13,20 @@ The initial kernel now includes:
 - query-compatible routing with optional clean-path mode
 - explicit MVC structure (`Controllers`, `Views`, core services)
 - file-backed Markdown content with frontmatter
-- theme-aware view resolution
+- theme-aware view resolution, including theme overrides for plugin templates
 - neutral security headers
-- hooks/filters
+- hooks and filters
 - method-aware routing
 - capability-aware plugin loading
+- routed theme/plugin asset serving
 - optional contact-form plugin with CSRF protection and configurable delivery
 - dynamic sitemap and robots endpoints
 - neutral placeholder content
 - fast standalone core smoke tests
+
+## Downstream products
+
+PageKitchen is the neutral upstream core. Product repositories build on it through downstream configuration, content, themes, and plugins. Core changes are upstream-first; downstream updates are coordinated through the documented workflow rather than an automatic file-sync system. The operating contract is documented in [docs/downstream-development.md](docs/downstream-development.md).
 
 ## Quick start
 
@@ -55,6 +60,7 @@ Composer, a database, or network access. See [docs/testing.md](docs/testing.md).
 See:
 
 - [docs/architecture.md](docs/architecture.md)
+- [docs/downstream-development.md](docs/downstream-development.md)
 - [docs/testing.md](docs/testing.md)
 
 ## License

@@ -1,6 +1,7 @@
 <?php
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+use PageKitchen\Controllers\AssetController;
 use PageKitchen\Controllers\PageController;
 use PageKitchen\Controllers\ResourceController;
 use PageKitchen\Controllers\SeoController;
@@ -17,6 +18,8 @@ return [
     '/' => [PageController::class, 'home'],
     '/sitemap.xml' => [SeoController::class, 'sitemap'],
     '/robots.txt' => [SeoController::class, 'robots'],
+    '/assets/plugins/{slug}' => [AssetController::class, 'plugin'],
+    '/assets/themes/{slug}' => [AssetController::class, 'theme'],
     '/resources' => [ResourceController::class, 'index'],
     '/resources/{slug}' => [ResourceController::class, 'show'],
     '/{slug}' => [PageController::class, 'show'],

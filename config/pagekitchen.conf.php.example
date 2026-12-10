@@ -21,6 +21,7 @@ return [
         // Plain-text footer line. Set to an empty string to omit it.
         'footer_text' => 'Powered by PageKitchen.',
     ],
+    // Internal items use `path`; external items may use an absolute `url` instead.
     'navigation' => [
         ['label' => 'About', 'path' => 'about'],
         ['label' => 'Services', 'path' => 'services'],

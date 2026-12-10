@@ -15,7 +15,13 @@ Public static requests do not initialize a database, auth session, migrations, o
 
 ## Plugins and themes
 
-Themes may override views. Plugins may register routes, hooks, and optional capabilities. Product-specific behavior must remain downstream.
+Themes own presentation and may override core or plugin views. Plugins own behavior and may register routes, hooks, filters, services, views, and assets. Product-specific behavior must remain downstream in product plugins, product themes, content, and configuration.
+
+Theme and plugin assets remain in their source folders and are exposed through validated asset routes. Enabled plugins may add stylesheets or scripts through `assets.styles` and `assets.scripts`; themes may link their own source-folder assets through `url_for(pk_theme_asset_path(...))`. The routes reject traversal and non-asset file types, so PHP source is not downloadable. Plugins may also adjust navigation and site metadata through documented filters.
+
+## Downstream ownership
+
+PageKitchen is the upstream core. Downstream repositories may keep a full copy for simple deployment, but core changes are upstream-first. The ownership and workflow contract lives in `docs/downstream-development.md`; updates are coordinated there rather than by an automatic file-sync system.
 
 ## SEO/content
 
@@ -23,7 +29,7 @@ Markdown files use simple frontmatter for title, optional `seo_title`, descripti
 
 ## Routing and plugins
 
-Routes are method-aware. Exact routes win first, registered plugin prefixes second, and `{slug}` placeholders last. Slugs may contain nested path segments.
+Routes are method-aware. Exact routes win first, registered plugin prefixes second, and `{slug}` placeholders last. Slugs may contain nested path segments. The `assets` and `resources` first path segments are reserved for core routes, so a plugin cannot shadow extension assets or the resource collection.
 
 The default `query` route mode accepts legacy-compatible query URLs such as `?page=about` and `?page=resources/welcome`; it requires no rewrite rules and is the baseline for Apache/nginx portability. `path` route mode generates clean URLs such as `/about` and requires optional front-controller rewrites. Query normalization remains available in both modes as a compatibility path.
 
@@ -35,7 +41,7 @@ Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names ar
 
 ## Configuration-facing presentation
 
-`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, and `site.footer_text` drive the base layout. `navigation` is a top-level list of `label`/`path` items; local configuration may replace the default list. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
+`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, and `site.footer_text` drive the base layout. `navigation` is a top-level list of `label`/`path` items for internal pages; an absolute `url` may be used instead for external links. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
 
 ## Testing
 

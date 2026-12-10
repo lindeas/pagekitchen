@@ -12,12 +12,13 @@ These conventions apply to PageKitchen and may be adopted by downstream projects
   - `app/Controllers/PageController.php` → `PageKitchen\Controllers\PageController`
   - `plugins/contact/Controllers/ContactController.php` → `PageKitchen\Plugins\Contact\Controllers\ContactController`
 - Plugin namespace roots use the plugin name in `PascalCase`; the matching directory uses lowercase kebab-case. Multi-word plugin names therefore differ only in capitalization and separators, for example `SiteContact` → `site-contact`.
+- Downstream product plugins and themes should use distinct product prefixes so they cannot collide with upstream-owned plugin or theme directories when a downstream copy is updated.
 - Interfaces end in `Interface` where the distinction is useful.
 - Abstract classes start with `Abstract` only when the abstraction itself is the primary concept.
 
 ## Non-class PHP files
 
-- Use lowercase kebab-case: `generate-sitemap.php`, `plugin-asset.php`.
+- Use lowercase kebab-case: `generate-sitemap.php`, `plugin-api.php`.
 - Configuration files may use dotted lowercase names where already established: `pagekitchen.conf.php`.
 - Views use lowercase kebab-case: `page.php`, `resource-list.php`.
 - CLI scripts use lowercase kebab-case.

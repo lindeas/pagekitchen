@@ -197,19 +197,16 @@ final class ContactController
             'content' => $content,
             'title' => 'Contact',
             'meta' => [
-                'description' => 'Contact ' . (string)$this->kernel->config()->get('site.name', 'the site team') . '.',
+                'description' => 'Contact ' . (string)($this->kernel->site()['name'] ?? 'the site team') . '.',
                 'canonical' => $this->kernel->absoluteUrlFor('contact'),
             ],
         ]);
         return new Response($body, $status, $this->kernel->securityHeaders());
     }
 
-    /** Plugin views stay inside the plugin instead of becoming core templates. */
+    /** Plugin views stay inside the plugin unless the active theme overrides them. */
     private function renderPluginView(string $template, array $data): string
     {
-        extract($data, EXTR_SKIP);
-        ob_start();
-        require dirname(__DIR__) . '/Views/' . $template . '.php';
-        return (string)ob_get_clean();
+        return $this->kernel->view()->renderPlugin('contact', $template, $data);
     }
 }

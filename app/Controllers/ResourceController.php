@@ -26,7 +26,6 @@ final class ResourceController
             'resources' => $resources,
             'title' => 'Resources',
             'meta' => ['canonical' => $this->kernel->absoluteUrlFor('resources')],
-            'site' => $this->kernel->config()->get('site'),
         ]);
         return new Response($body, 200, $this->kernel->securityHeaders());
     }
@@ -42,7 +41,6 @@ final class ResourceController
             'page' => $page,
             'meta' => $page['meta'],
             'title' => $page['meta']['title'],
-            'site' => $this->kernel->config()->get('site'),
         ]);
         return new Response($body, 200, $this->kernel->securityHeaders());
     }

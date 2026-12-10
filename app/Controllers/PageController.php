@@ -41,7 +41,6 @@ final class PageController
             'page' => $page,
             'meta' => $page['meta'],
             'title' => $page['meta']['title'],
-            'site' => $this->kernel->config()->get('site'),
         ], 'layouts/base');
         return new Response($body, 200, $this->kernel->securityHeaders());
     }

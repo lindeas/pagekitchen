@@ -53,7 +53,11 @@ location ~ \.php$ {
 
 Set `site.base_url` in `config/pagekitchen.conf.php`. `/sitemap.xml` and `/robots.txt` are then generated dynamically. `scripts/generate-sitemap.php` is optional for deliberate static exports.
 
-Site presentation is also configuration-driven: `site.name`, `site.slogan`, `site.language`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, and `site.footer_text` feed the base layout, while the top-level `navigation` list controls the default navigation items. Content frontmatter may override page-specific SEO fields such as `title`, `seo_title`, `description`, `robots`, `status`, `image`, and `og_type`.
+Site presentation is also configuration-driven: `site.name`, `site.slogan`, `site.language`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, and `site.footer_text` feed the base layout, while the top-level `navigation` list controls the default navigation items. Navigation entries use `path` for internal pages or an absolute `url` for external links. Content frontmatter may override page-specific SEO fields such as `title`, `seo_title`, `description`, `robots`, `status`, `image`, and `og_type`.
+
+## Theme and plugin assets
+
+Theme and plugin assets stay in their source folders and are served by PageKitchen through `/assets/themes/<theme>/<path>` and `/assets/plugins/<plugin>/<path>`. No publishing step is required. Plugin assets are available only while the plugin is enabled, and the route only serves known browser asset types.
 
 ## Contact plugin deployment
 
@@ -70,4 +74,4 @@ PageKitchen must not depend on a particular web server or on rewrite support for
 
 Those URLs work when `public_html` is exposed directly as a document root or through a subdirectory symlink/alias. Pretty path URLs such as `/about` are an optional enhancement and may be enabled only when the server configuration provides front-controller rewrites.
 
-Assets must always be ordinary files below `public_html` and must be addressed relative to the configured application base path. Asset delivery must not depend on rewrite rules.
+Core public assets such as `base.css` and the icons remain ordinary files below `public_html`. Theme and plugin assets use the validated extension-asset routes and must not be copied into `public_html`.

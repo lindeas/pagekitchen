@@ -46,8 +46,12 @@ $view->share('url_for', fn(string $path = ''): string => '/pagekitchen/?page=' .
 $view->share('navigation', [
     ['label' => 'About', 'path' => 'about'],
     ['label' => 'Contact', 'path' => 'contact'],
+    ['label' => 'Demo', 'url' => 'https://meet.example.test'],
+    ['label' => 'Bad', 'url' => 'javascript:alert(1)'],
     ['label' => '', 'path' => 'ignored'],
 ]);
+$view->share('extension_styles', ['/pagekitchen/?page=assets/themes/custom/assets/theme.css']);
+$view->share('extension_scripts', ['/pagekitchen/?page=assets/plugins/example/assets/example.js']);
 
 $html = $view->renderPartial('layouts/base', [
     'content' => '<main>Body</main>',
@@ -73,8 +77,12 @@ ok(str_contains($html, '<meta property="og:url" content="https://example.test/pa
 ok(str_contains($html, '<meta name="twitter:card" content="summary"'), 'Twitter card metadata renders');
 ok(str_contains($html, 'href="/pagekitchen/?page=about" aria-current="page"'), 'current navigation item is marked');
 ok(str_contains($html, 'href="/pagekitchen/?page=contact"'), 'configured navigation item renders');
+ok(str_contains($html, 'href="https://meet.example.test"'), 'external navigation URL renders');
+ok(!str_contains($html, 'javascript:alert'), 'unsafe external navigation URL is skipped');
 ok(!str_contains($html, '>ignored<'), 'empty navigation label is skipped');
 ok(str_contains($html, '<p>Built with Example</p>'), 'configured footer text renders');
+ok(str_contains($html, '<link rel="stylesheet" href="/pagekitchen/?page=assets/themes/custom/assets/theme.css"'), 'extension stylesheet renders after base stylesheet');
+ok(str_contains($html, '<script src="/pagekitchen/?page=assets/plugins/example/assets/example.js" defer></script>'), 'extension script renders with deferred loading');
 
 $homeHtml = $view->renderPartial('layouts/base', [
     'content' => '<main>Home</main>',
