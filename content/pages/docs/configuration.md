@@ -18,7 +18,7 @@ The `site` section controls the base layout and generated metadata:
 - `favicon`, `logo_icon`, and optional social `image`
 - `footer_text`, plus optional `footer_credit` and `footer_credit_url`
 
-Paths such as `assets/favicon.svg` are relative to the application base path, not to the repository root.
+Paths such as `assets/favicon.svg` are relative to the application base path, not to the repository root. `favicon` and `logo_icon` may also point at theme or plugin source-folder assets — paths starting with `assets/themes/` or `assets/plugins/` are served through the extension asset route, like social icons.
 
 ## Navigation
 

@@ -42,6 +42,19 @@ $currentPath = trim((string)($current_path ?? ''), '/');
 $basePathEscaped = htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8');
 $favicon = trim((string)($site['favicon'] ?? ''), '/');
 $logoIcon = trim((string)($site['logo_icon'] ?? ''), '/');
+// Theme and plugin asset paths must go through the asset route; plain public
+// files resolve directly below the base path. Same rule as social icons.
+$extensionAssetUrl = static function (string $path) use ($url_for, $basePath): string {
+    if ($path === '') {
+        return '';
+    }
+    return str_starts_with($path, 'assets/themes/') || str_starts_with($path, 'assets/plugins/')
+        ? $url_for($path)
+        : $basePath . '/' . $path;
+};
+$faviconUrl = $extensionAssetUrl($favicon);
+$logoIconUrl = $extensionAssetUrl($logoIcon);
+$faviconType = str_ends_with($favicon, '.png') ? 'image/png' : 'image/svg+xml';
 $siteImage = trim((string)($meta['image'] ?? $site['image'] ?? ''));
 $ogImage = '';
 if ($siteImage !== '') {
@@ -192,7 +205,7 @@ foreach ($socialLinksConfig as $item) {
     <meta name="description" content="<?= htmlspecialchars($description, ENT_QUOTES, 'UTF-8') ?>">
     <meta name="robots" content="<?= htmlspecialchars($robots, ENT_QUOTES, 'UTF-8') ?>">
 <?php if ($favicon !== ''): ?>
-    <link rel="icon" href="<?= $basePathEscaped ?>/<?= htmlspecialchars($favicon, ENT_QUOTES, 'UTF-8') ?>" type="image/svg+xml">
+    <link rel="icon" href="<?= htmlspecialchars($faviconUrl, ENT_QUOTES, 'UTF-8') ?>" type="<?= $faviconType ?>">
 <?php endif; ?>
 <?php if (!empty($meta['canonical'])): ?>
     <link rel="canonical" href="<?= htmlspecialchars($meta['canonical'], ENT_QUOTES, 'UTF-8') ?>">
@@ -222,7 +235,7 @@ foreach ($socialLinksConfig as $item) {
     <header class="site-header">
         <a class="brand" href="<?= htmlspecialchars($homeUrl, ENT_QUOTES, 'UTF-8') ?>">
 <?php if ($logoIcon !== ''): ?>
-            <img class="brand-icon" src="<?= $basePathEscaped ?>/<?= htmlspecialchars($logoIcon, ENT_QUOTES, 'UTF-8') ?>" width="28" height="28" alt="">
+            <img class="brand-icon" src="<?= htmlspecialchars($logoIconUrl, ENT_QUOTES, 'UTF-8') ?>" width="28" height="28" alt="">
 <?php endif; ?>
             <span><?= htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') ?></span>
         </a>

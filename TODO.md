@@ -27,6 +27,7 @@
 21. ✅ **Support ordered lists in Markdown** — `1.` items render as `<ol>`, switching list types closes the previous list.
 22. ✅ **Decide the single-H1 authoring rule** — the page template renders the frontmatter title as the sole `<h1>`; Markdown bodies start at `##`. Documented in the authoring guide and architecture doc.
 23. ✅ **Support pipe tables in Markdown** — header/delimiter/body rows render as `<table>` with column alignment from delimiter colons; inline markup works in cells.
+24. ✅ **Route extension assets for favicon and logo_icon** — the base layout concatenated both as plain public paths, so theme/plugin source-folder assets could never serve as site icons. They now go through the asset route like social icons; PNG favicons get the correct MIME type.
 
 ## Section 2 — Modules and plugins
 
