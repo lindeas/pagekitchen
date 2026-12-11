@@ -86,6 +86,30 @@ ok(str_contains($tableInline, '<a href="'), 'links render inside table cells');
 $notTable = Markdown::toHtml("a | b\nno delimiter row");
 ok(!str_contains($notTable, '<table>'), 'pipe text without delimiter row stays a paragraph');
 
+$classes = Markdown::toHtml("[Talk to us](/contact/){.button}\n\n[plain](/x)");
+ok(str_contains($classes, '<a href="/contact/" class="button">Talk to us</a>'), 'link class suffix renders class attribute');
+ok(str_contains($classes, '<a href="/x">plain</a>'), 'link without suffix has no class attribute');
+$multi = Markdown::toHtml("[x](/y){.button .arrow}");
+ok(str_contains($multi, 'class="button arrow"'), 'multiple suffix classes render space-separated');
+
+$div = Markdown::toHtml("::: note\nhello **there**\n:::");
+ok(str_contains($div, '<div class="note">'), 'fenced div opens with class');
+ok(str_contains($div, '<p>hello <strong>there</strong></p>'), 'markdown renders inside fenced div');
+ok(str_contains($div, '</div>'), 'fenced div closes');
+
+$nested = Markdown::toHtml("::: outer\n::: inner\nx\n:::\n:::");
+ok(substr_count($nested, '<div class=') === 2, 'nested fenced divs both render');
+ok(strpos($nested, 'class="outer"') < strpos($nested, 'class="inner"'), 'outer div wraps inner div');
+
+$multi2 = Markdown::toHtml("::: cards grid\nx\n:::");
+ok(str_contains($multi2, '<div class="cards grid">'), 'multiple div classes render space-separated');
+
+$unclosed = Markdown::toHtml("::: open\ncontent here");
+ok(str_contains($unclosed, '</div>'), 'unclosed div auto-closes at end of input');
+
+$inCode = Markdown::toHtml("```\n::: notadiv\n```");
+ok(!str_contains($inCode, '<div'), 'fence syntax inside code block stays literal');
+
 $code = Markdown::toHtml("```\n<strong>literal</strong>\n```\n");
 ok(str_contains($code, '&lt;strong&gt;literal&lt;/strong&gt;'), 'code block contents stay escaped');
 

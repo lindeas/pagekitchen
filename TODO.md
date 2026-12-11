@@ -28,6 +28,9 @@
 22. ✅ **Decide the single-H1 authoring rule** — the page template renders the frontmatter title as the sole `<h1>`; Markdown bodies start at `##`. Documented in the authoring guide and architecture doc.
 23. ✅ **Support pipe tables in Markdown** — header/delimiter/body rows render as `<table>` with column alignment from delimiter colons; inline markup works in cells.
 24. ✅ **Route extension assets for favicon and logo_icon** — the base layout concatenated both as plain public paths, so theme/plugin source-folder assets could never serve as site icons. They now go through the asset route like social icons; PNG favicons get the correct MIME type.
+25. ✅ **Link class suffix in Markdown** — `[text](/path){.button .arrow}` renders classes on the anchor so themes can style call-to-action variants.
+26. ✅ **Fenced divs in Markdown** — `::: class` opens a grouping `<div>`, bare `:::` closes, nesting and auto-close at end of input supported. Unlocks card grids and layout sections without raw HTML.
+27. ✅ **Revalidating asset cache** — extension assets served `max-age=86400`, hiding deploys and edits behind stale copies for a day. Now `no-cache` with conditional 304 handling: browsers revalidate every load and unchanged files cost only a header roundtrip.
 
 ## Section 2 — Modules and plugins
 

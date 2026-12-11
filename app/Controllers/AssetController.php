@@ -111,14 +111,21 @@ final class AssetController
             return $this->error(500, 'Asset could not be read');
         }
 
+        // `no-cache` lets browsers store the file but revalidate it on every
+        // load, so a deploy or edit is never hidden behind a stale copy. The
+        // conditional request then answers with a cheap empty 304.
+        $mtime = (int)filemtime($file);
         $headers = [
             'Content-Type' => $contentType,
-            'Content-Length' => (string)strlen($body),
-            'Cache-Control' => 'public, max-age=86400',
-            'Expires' => gmdate('D, d M Y H:i:s', time() + 86400) . ' GMT',
-            'Last-Modified' => gmdate('D, d M Y H:i:s', (int)filemtime($file)) . ' GMT',
+            'Cache-Control' => 'no-cache',
+            'Last-Modified' => gmdate('D, d M Y H:i:s', $mtime) . ' GMT',
             'X-Content-Type-Options' => 'nosniff',
         ];
+        $ifModifiedSince = strtotime((string)($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '')) ?: 0;
+        if ($ifModifiedSince >= $mtime) {
+            return new Response('', 304, $headers);
+        }
+        $headers['Content-Length'] = (string)strlen($body);
         return new Response($body, 200, $headers);
     }
 

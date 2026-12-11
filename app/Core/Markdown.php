@@ -26,6 +26,7 @@ final class Markdown
         $paragraph = [];
         $list = [];
         $listType = null;
+        $divStack = [];
         $inCode = false;
         $code = [];
 
@@ -40,6 +41,18 @@ final class Markdown
                 $list = [];
                 $listType = null;
             }
+        };
+
+        // Close the innermost fenced div: blocks emitted since its opening
+        // marker are wrapped in the div. Frames track their offset in $html,
+        // so nesting works without any recursive parsing.
+        $closeDiv = function () use (&$html, &$divStack): void {
+            if (!$divStack) {
+                return;
+            }
+            [$offset, $classes] = array_pop($divStack);
+            $inner = array_splice($html, $offset);
+            $html[] = '<div class="' . $classes . '">' . "\n" . implode("\n", $inner) . "\n" . '</div>';
         };
 
         $lines = preg_split('/\R/', $markdown);
@@ -59,6 +72,18 @@ final class Markdown
             }
             if ($inCode) {
                 $code[] = $line;
+                continue;
+            }
+            // Fenced divs group blocks for presentation: `::: cards` opens,
+            // a bare `:::` closes. Unclosed divs auto-close at end of input.
+            if (preg_match('/^:::(?:\s+([a-z0-9][a-z0-9 -]*))?\s*$/', trim($line), $m)) {
+                $flush();
+                $classes = isset($m[1]) ? trim(preg_replace('/\s+/', ' ', $m[1])) : '';
+                if ($classes === '') {
+                    $closeDiv();
+                } else {
+                    $divStack[] = [count($html), $classes];
+                }
                 continue;
             }
             // Pipe tables: a header row, a delimiter row of dashes and colons
@@ -124,6 +149,9 @@ final class Markdown
             $html[] = '<pre><code>' . htmlspecialchars(implode("\n", $code), ENT_QUOTES, 'UTF-8') . '</code></pre>';
         }
         $flush();
+        while ($divStack) {
+            $closeDiv();
+        }
         return implode("\n", $html);
     }
 
@@ -146,7 +174,23 @@ final class Markdown
             return is_string($resolved) && $resolved !== '' ? $resolved : $url;
         };
         $text = preg_replace_callback('/!\[([^\]]*)\]\(([^)\s]+)\)/', fn($m) => self::safeUrl($m[2]) ? '<img src="' . $resolve($m[2]) . '" alt="' . $m[1] . '">' : $m[1], $text);
-        $text = preg_replace_callback('/\[([^\]]+)\]\(([^)\s]+)\)/', fn($m) => self::safeUrl($m[2]) ? '<a href="' . $resolve($m[2]) . '">' . $m[1] . '</a>' : $m[1], $text);
+        // A link may carry `{.class .class}` suffix classes — the authoring
+        // hook for presentation variants such as call-to-action buttons.
+        $text = preg_replace_callback(
+            '/\[([^\]]+)\]\(([^)\s]+)\)(\{((?:\.[a-z0-9-]+\s*)+)\})?/',
+            function ($m) use ($resolve) {
+                if (!self::safeUrl($m[2])) {
+                    return $m[1];
+                }
+                $class = '';
+                if (isset($m[4]) && trim($m[4]) !== '') {
+                    $tokens = preg_replace('/[.\s]+/', ' ', trim($m[4]));
+                    $class = ' class="' . trim($tokens) . '"';
+                }
+                return '<a href="' . $resolve($m[2]) . '"' . $class . '>' . $m[1] . '</a>';
+            },
+            $text
+        );
         $text = preg_replace('/`([^`]+)`/', '<code>$1</code>', $text);
         $text = preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $text);
         return preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text);
