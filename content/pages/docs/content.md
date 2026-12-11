@@ -39,6 +39,8 @@ Useful fields include `title`, optional `seo_title`, `description`, `template`, 
 
 ## Safe Markdown
 
-The bundled renderer supports headings, paragraphs, unordered lists, fenced code blocks, inline code, emphasis, links, and images. Raw HTML is escaped rather than executed.
+The bundled renderer supports headings, paragraphs, ordered and unordered lists, fenced code blocks, inline code, emphasis, links, and images. Raw HTML is escaped rather than executed.
+
+The page template already renders the frontmatter `title` as the page's only `<h1>`. Do not use `#` headings in the Markdown body — start body headings at `##` so every page has exactly one top-level heading.
 
 Write internal links as site-relative `/` paths, for example `[Installation](/docs/installation)`. The renderer resolves them through the active URL builder, so the same source produces `?page=` links in query mode and clean links in path mode, including from a subdirectory deployment. A `/` path that matches a real file below `public_html` — such as `/assets/logo.svg` — links straight to the file. Bare paths such as `docs/installation` and `./`/`../` forms resolve the same site-relative way; they never become current-page-relative links. Legacy `?page=` and `index.php?page=` destinations still work.

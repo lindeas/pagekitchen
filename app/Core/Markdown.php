@@ -25,17 +25,20 @@ final class Markdown
         $html = [];
         $paragraph = [];
         $list = [];
+        $listType = null;
         $inCode = false;
         $code = [];
 
-        $flush = function () use (&$html, &$paragraph, &$list, $linkResolver): void {
+        $flush = function () use (&$html, &$paragraph, &$list, &$listType, $linkResolver): void {
             if ($paragraph) {
                 $html[] = '<p>' . self::inline(implode("\n", $paragraph), $linkResolver) . '</p>';
                 $paragraph = [];
             }
             if ($list) {
-                $html[] = '<ul><li>' . implode('</li><li>', array_map(fn($item) => self::inline($item, $linkResolver), $list)) . '</li></ul>';
+                $tag = $listType === 'ol' ? 'ol' : 'ul';
+                $html[] = '<' . $tag . '><li>' . implode('</li><li>', array_map(fn($item) => self::inline($item, $linkResolver), $list)) . '</li></' . $tag . '>';
                 $list = [];
+                $listType = null;
             }
         };
 
@@ -63,8 +66,19 @@ final class Markdown
                 $html[] = '<h' . $level . ' id="' . $id . '">' . self::inline($text, $linkResolver) . '</h' . $level . '>';
                 continue;
             }
+            $itemType = null;
             if (preg_match('/^\s*[-*+]\s+(.+)$/', $line, $m)) {
+                $itemType = 'ul';
+            } elseif (preg_match('/^\s*\d+[.)]\s+(.+)$/', $line, $m)) {
+                $itemType = 'ol';
+            }
+            if ($itemType !== null) {
+                // A type switch ends the current list so ul/ol never mix.
+                if ($list && $listType !== $itemType) {
+                    $flush();
+                }
                 $list[] = $m[1];
+                $listType = $itemType;
                 continue;
             }
             if (trim($line) === '') {

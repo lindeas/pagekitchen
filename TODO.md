@@ -24,6 +24,8 @@
 18. 🔴 **Adopt migration runner with schema ledger** — when the optional database module lands, use timestamped `database/migrations/` files, a `scripts/migrate.php` runner with lint, apply, verify, and baseline commands, a checksum ledger table, and a canonical `database/schema.sql`. The reference implementation has this working end to end.
 19. 🔴 **Add deployment self-check script** — `scripts/self-check.php` verifies that configuration loads, content and asset paths exist, writable directories are writable, and required PHP versions and extensions are present, with a non-zero exit on failure for ops monitoring.
 20. 🔴 **Add config consistency test** — verify every key in `config/pagekitchen.conf.php.example` exists in `config/pagekitchen.defaults.php` and flag stale example keys, so the configuration contract cannot drift silently.
+21. ✅ **Support ordered lists in Markdown** — `1.` items render as `<ol>`, switching list types closes the previous list.
+22. ✅ **Decide the single-H1 authoring rule** — the page template renders the frontmatter title as the sole `<h1>`; Markdown bodies start at `##`. Documented in the authoring guide and architecture doc.
 
 ## Section 2 — Modules and plugins
 

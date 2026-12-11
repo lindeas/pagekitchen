@@ -64,6 +64,13 @@ ok(str_contains($relative, 'href="/basedocs/content"'), 'bare relative path reac
 ok(str_contains($relative, 'href="/base./about"'), 'dot-relative path reaches the resolver');
 ok(str_contains($relative, 'href="/baseindex.php?page=b"'), 'index.php link reaches the resolver');
 
+$ordered = Markdown::toHtml("1. first\n2. second\n\n- a\n- b");
+ok(str_contains($ordered, '<ol><li>first</li><li>second</li></ol>'), 'ordered list renders as ol');
+ok(str_contains($ordered, '<ul><li>a</li><li>b</li></ul>'), 'unordered list still renders as ul');
+
+$switched = Markdown::toHtml("- one\n1. two");
+ok(strpos($switched, '</ul>') < strpos($switched, '<ol>'), 'switching list types closes the first list');
+
 $code = Markdown::toHtml("```\n<strong>literal</strong>\n```\n");
 ok(str_contains($code, '&lt;strong&gt;literal&lt;/strong&gt;'), 'code block contents stay escaped');
 
