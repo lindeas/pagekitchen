@@ -39,7 +39,7 @@ Useful fields include `title`, optional `seo_title`, `description`, `template`, 
 
 ## Safe Markdown
 
-The bundled renderer supports headings, paragraphs, ordered and unordered lists, fenced code blocks, inline code, emphasis, links, and images. Raw HTML is escaped rather than executed.
+The bundled renderer supports headings, paragraphs, ordered and unordered lists, pipe tables with column alignment, fenced code blocks, inline code, emphasis, links, and images. Raw HTML is escaped rather than executed.
 
 The page template already renders the frontmatter `title` as the page's only `<h1>`. Do not use `#` headings in the Markdown body — start body headings at `##` so every page has exactly one top-level heading.
 

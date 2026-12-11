@@ -42,7 +42,10 @@ final class Markdown
             }
         };
 
-        foreach (preg_split('/\R/', $markdown) as $line) {
+        $lines = preg_split('/\R/', $markdown);
+        $count = count($lines);
+        for ($i = 0; $i < $count; $i++) {
+            $line = $lines[$i];
             if (preg_match('/^```/', trim($line))) {
                 if ($inCode) {
                     $html[] = '<pre><code>' . htmlspecialchars(implode("\n", $code), ENT_QUOTES, 'UTF-8') . '</code></pre>';
@@ -56,6 +59,36 @@ final class Markdown
             }
             if ($inCode) {
                 $code[] = $line;
+                continue;
+            }
+            // Pipe tables: a header row, a delimiter row of dashes and colons
+            // that sets column alignment, then body rows while lines carry pipes.
+            if (str_contains($line, '|')
+                && $i + 1 < $count
+                && self::isTableDelimiter($lines[$i + 1])) {
+                $flush();
+                $header = self::splitTableRow($line);
+                $align = array_map(fn($cell) => self::tableAlignment($cell), self::splitTableRow($lines[$i + 1]));
+                $rows = [];
+                $i += 2;
+                while ($i < $count && trim($lines[$i]) !== '' && str_contains($lines[$i], '|')) {
+                    $rows[] = self::splitTableRow($lines[$i]);
+                    $i++;
+                }
+                $i--;
+                $out = '<table><thead><tr>';
+                foreach ($header as $col => $cell) {
+                    $out .= '<th' . ($align[$col] ?? '') . '>' . self::inline($cell, $linkResolver) . '</th>';
+                }
+                $out .= '</tr></thead><tbody>';
+                foreach ($rows as $row) {
+                    $out .= '<tr>';
+                    foreach ($row as $col => $cell) {
+                        $out .= '<td' . ($align[$col] ?? '') . '>' . self::inline($cell, $linkResolver) . '</td>';
+                    }
+                    $out .= '</tr>';
+                }
+                $html[] = $out . '</tbody></table>';
                 continue;
             }
             if (preg_match('/^(#{1,4})\s+(.+)$/', $line, $m)) {
@@ -117,6 +150,37 @@ final class Markdown
         $text = preg_replace('/`([^`]+)`/', '<code>$1</code>', $text);
         $text = preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $text);
         return preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text);
+    }
+
+    /** A delimiter row carries only pipes, dashes, colons, and whitespace. */
+    private static function isTableDelimiter(string $line): bool
+    {
+        $t = trim($line);
+        return $t !== '' && str_contains($t, '-') && preg_match('/^[\s|:\-]+$/', $t) === 1;
+    }
+
+    /** Split a pipe row into trimmed cells, dropping the edge pipes. */
+    private static function splitTableRow(string $row): array
+    {
+        return array_map('trim', explode('|', trim(trim($row), '|')));
+    }
+
+    /** Delimiter colons map to a text-align style fragment, or none. */
+    private static function tableAlignment(string $cell): string
+    {
+        $cell = trim($cell);
+        $left = str_starts_with($cell, ':');
+        $right = str_ends_with($cell, ':');
+        if ($left && $right) {
+            return ' style="text-align:center"';
+        }
+        if ($right) {
+            return ' style="text-align:right"';
+        }
+        if ($left) {
+            return ' style="text-align:left"';
+        }
+        return '';
     }
 
     /** Allow local fragments/paths, query routes, and safe external schemes. */

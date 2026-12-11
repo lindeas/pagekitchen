@@ -71,6 +71,21 @@ ok(str_contains($ordered, '<ul><li>a</li><li>b</li></ul>'), 'unordered list stil
 $switched = Markdown::toHtml("- one\n1. two");
 ok(strpos($switched, '</ul>') < strpos($switched, '<ol>'), 'switching list types closes the first list');
 
+$table = Markdown::toHtml("| Service | Price |\n|---|---:|\n| Installation | €350 |\n| Audit | €500 |\n\nafter");
+ok(str_contains($table, '<table>'), 'table block renders as table element');
+ok(str_contains($table, '<th>Service</th>'), 'table header row renders as th');
+ok(str_contains($table, '<td>Installation</td>'), 'table body cell renders as td');
+ok(str_contains($table, 'text-align:right'), 'right-aligned delimiter produces right alignment');
+ok(str_contains($table, '</table>'), 'table closes before following content');
+ok(!str_contains($table, '|---|'), 'delimiter row is not rendered as content');
+
+$tableInline = Markdown::toHtml("| Name |\n|---|\n| **bold** [link](/x) |");
+ok(str_contains($tableInline, '<strong>bold</strong>'), 'inline markup renders inside table cells');
+ok(str_contains($tableInline, '<a href="'), 'links render inside table cells');
+
+$notTable = Markdown::toHtml("a | b\nno delimiter row");
+ok(!str_contains($notTable, '<table>'), 'pipe text without delimiter row stays a paragraph');
+
 $code = Markdown::toHtml("```\n<strong>literal</strong>\n```\n");
 ok(str_contains($code, '&lt;strong&gt;literal&lt;/strong&gt;'), 'code block contents stay escaped');
 

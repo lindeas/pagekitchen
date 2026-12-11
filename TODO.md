@@ -26,6 +26,7 @@
 20. 🔴 **Add config consistency test** — verify every key in `config/pagekitchen.conf.php.example` exists in `config/pagekitchen.defaults.php` and flag stale example keys, so the configuration contract cannot drift silently.
 21. ✅ **Support ordered lists in Markdown** — `1.` items render as `<ol>`, switching list types closes the previous list.
 22. ✅ **Decide the single-H1 authoring rule** — the page template renders the frontmatter title as the sole `<h1>`; Markdown bodies start at `##`. Documented in the authoring guide and architecture doc.
+23. ✅ **Support pipe tables in Markdown** — header/delimiter/body rows render as `<table>` with column alignment from delimiter colons; inline markup works in cells.
 
 ## Section 2 — Modules and plugins
 
