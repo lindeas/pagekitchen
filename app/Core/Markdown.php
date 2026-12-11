@@ -14,8 +14,13 @@ namespace PageKitchen\Core;
 
 final class Markdown
 {
-    /** Convert a small Markdown subset to escaped HTML. */
-    public static function toHtml(string $markdown): string
+    /**
+     * Convert a small Markdown subset to escaped HTML.
+     *
+     * An optional link resolver rewrites site-relative `/` destinations so the
+     * caller can map them onto the active base path and routing mode.
+     */
+    public static function toHtml(string $markdown, ?callable $linkResolver = null): string
     {
         $html = [];
         $paragraph = [];
@@ -23,13 +28,13 @@ final class Markdown
         $inCode = false;
         $code = [];
 
-        $flush = function () use (&$html, &$paragraph, &$list): void {
+        $flush = function () use (&$html, &$paragraph, &$list, $linkResolver): void {
             if ($paragraph) {
-                $html[] = '<p>' . self::inline(implode("\n", $paragraph)) . '</p>';
+                $html[] = '<p>' . self::inline(implode("\n", $paragraph), $linkResolver) . '</p>';
                 $paragraph = [];
             }
             if ($list) {
-                $html[] = '<ul><li>' . implode('</li><li>', array_map([self::class, 'inline'], $list)) . '</li></ul>';
+                $html[] = '<ul><li>' . implode('</li><li>', array_map(fn($item) => self::inline($item, $linkResolver), $list)) . '</li></ul>';
                 $list = [];
             }
         };
@@ -55,7 +60,7 @@ final class Markdown
                 $level = strlen($m[1]);
                 $text = trim($m[2]);
                 $id = trim((string)preg_replace('/[^a-z0-9]+/', '-', strtolower($text)), '-');
-                $html[] = '<h' . $level . ' id="' . $id . '">' . self::inline($text) . '</h' . $level . '>';
+                $html[] = '<h' . $level . ' id="' . $id . '">' . self::inline($text, $linkResolver) . '</h' . $level . '>';
                 continue;
             }
             if (preg_match('/^\s*[-*+]\s+(.+)$/', $line, $m)) {
@@ -75,11 +80,26 @@ final class Markdown
         return implode("\n", $html);
     }
 
-    private static function inline(string $text): string
+    private static function inline(string $text, ?callable $linkResolver = null): string
     {
         $text = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-        $text = preg_replace_callback('/!\[([^\]]*)\]\(([^)\s]+)\)/', fn($m) => self::safeUrl($m[2]) ? '<img src="' . $m[2] . '" alt="' . $m[1] . '">' : $m[1], $text);
-        $text = preg_replace_callback('/\[([^\]]+)\]\(([^)\s]+)\)/', fn($m) => self::safeUrl($m[2]) ? '<a href="' . $m[2] . '">' . $m[1] . '</a>' : $m[1], $text);
+        $resolve = static function (string $url) use ($linkResolver): string {
+            // Internal destinations — `/` paths and schemeless relative paths —
+            // go through the caller's resolver so they keep working from a
+            // subdirectory and under either routing mode. Fragments, query
+            // routes, protocol-relative URLs, and real schemes stay untouched.
+            if ($linkResolver === null
+                || str_starts_with($url, '//')
+                || str_starts_with($url, '#')
+                || str_starts_with($url, '?')
+                || parse_url($url, PHP_URL_SCHEME) !== null) {
+                return $url;
+            }
+            $resolved = $linkResolver($url);
+            return is_string($resolved) && $resolved !== '' ? $resolved : $url;
+        };
+        $text = preg_replace_callback('/!\[([^\]]*)\]\(([^)\s]+)\)/', fn($m) => self::safeUrl($m[2]) ? '<img src="' . $resolve($m[2]) . '" alt="' . $m[1] . '">' : $m[1], $text);
+        $text = preg_replace_callback('/\[([^\]]+)\]\(([^)\s]+)\)/', fn($m) => self::safeUrl($m[2]) ? '<a href="' . $resolve($m[2]) . '">' . $m[1] . '</a>' : $m[1], $text);
         $text = preg_replace('/`([^`]+)`/', '<code>$1</code>', $text);
         $text = preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $text);
         return preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text);
@@ -94,7 +114,12 @@ final class Markdown
             || str_starts_with($url, 'index.php?page=')) {
             return true;
         }
-        $scheme = strtolower((string)parse_url($url, PHP_URL_SCHEME));
-        return in_array($scheme, ['http', 'https', 'mailto'], true);
+        $scheme = parse_url($url, PHP_URL_SCHEME);
+        // Schemeless destinations are relative paths; they resolve
+        // site-relative through the link resolver when one is configured.
+        if ($scheme === null) {
+            return true;
+        }
+        return in_array(strtolower($scheme), ['http', 'https', 'mailto'], true);
     }
 }

@@ -14,7 +14,7 @@ namespace PageKitchen\Core;
 
 final class ContentRepository
 {
-    public function __construct(private string $contentRoot) {}
+    public function __construct(private string $contentRoot, private ?\Closure $linkResolver = null) {}
 
     /**
      * Find one published-or-draft content item by public slug.
@@ -94,6 +94,6 @@ final class ContentRepository
         // The file path is the routing source of truth. A frontmatter slug is
         // treated as a convenience default only and cannot contradict the path.
         $meta['slug'] = $slug;
-        return ['meta' => $meta, 'markdown' => $body, 'html' => Markdown::toHtml($body), 'file' => $file];
+        return ['meta' => $meta, 'markdown' => $body, 'html' => Markdown::toHtml($body, $this->linkResolver), 'file' => $file];
     }
 }

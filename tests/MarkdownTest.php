@@ -49,6 +49,21 @@ ok(str_contains($safe, 'href="?page=docs/installation"'), 'query-mode internal l
 ok(str_contains($safe, 'href="index.php?page=docs"'), 'index query-route link is allowed');
 ok(str_contains($safe, 'href="mailto:test@example.com"'), 'mailto link is allowed');
 
+$resolver = fn(string $url): string => '/base' . $url;
+$resolved = Markdown::toHtml("[page](/docs/installation)\n\n![img](/assets/x.png)", $resolver);
+ok(str_contains($resolved, 'href="/base/docs/installation"'), 'site-relative link resolves through link resolver');
+ok(str_contains($resolved, 'src="/base/assets/x.png"'), 'site-relative image resolves through link resolver');
+
+$untouched = Markdown::toHtml("[ext](//cdn.example.com/x.js)\n\n[q](?page=a)\n\n[f](#frag)", $resolver);
+ok(str_contains($untouched, 'href="//cdn.example.com/x.js"'), 'protocol-relative URL bypasses resolver');
+ok(str_contains($untouched, 'href="?page=a"'), 'query link is unchanged');
+ok(str_contains($untouched, 'href="#frag"'), 'fragment link is unchanged');
+
+$relative = Markdown::toHtml("[rel](docs/content)\n\n[dot](./about)\n\n[idx](index.php?page=b)", $resolver);
+ok(str_contains($relative, 'href="/basedocs/content"'), 'bare relative path reaches the resolver');
+ok(str_contains($relative, 'href="/base./about"'), 'dot-relative path reaches the resolver');
+ok(str_contains($relative, 'href="/baseindex.php?page=b"'), 'index.php link reaches the resolver');
+
 $code = Markdown::toHtml("```\n<strong>literal</strong>\n```\n");
 ok(str_contains($code, '&lt;strong&gt;literal&lt;/strong&gt;'), 'code block contents stay escaped');
 

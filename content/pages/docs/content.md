@@ -13,8 +13,8 @@ PageKitchen stores content as Markdown files. The file path is the routing sourc
 
 Files below `content/pages/` become normal site pages:
 
-- `content/pages/about.md` becomes `/about` or `index.php?page=about`.
-- `content/pages/docs/installation.md` becomes `/docs/installation` or `index.php?page=docs/installation`.
+- `content/pages/about.md` becomes `/about` in path mode or `?page=about` in query mode.
+- `content/pages/docs/installation.md` becomes `/docs/installation` in path mode or `?page=docs/installation` in query mode.
 - `content/pages/home.md` is the homepage.
 
 ## Resources
@@ -39,4 +39,6 @@ Useful fields include `title`, optional `seo_title`, `description`, `template`, 
 
 ## Safe Markdown
 
-The bundled renderer supports headings, paragraphs, unordered lists, fenced code blocks, inline code, emphasis, links, and images. Raw HTML is escaped rather than executed. Internal links may use root paths in path mode or `index.php?page=...` links that also work in query mode.
+The bundled renderer supports headings, paragraphs, unordered lists, fenced code blocks, inline code, emphasis, links, and images. Raw HTML is escaped rather than executed.
+
+Write internal links as site-relative `/` paths, for example `[Installation](/docs/installation)`. The renderer resolves them through the active URL builder, so the same source produces `?page=` links in query mode and clean links in path mode, including from a subdirectory deployment. A `/` path that matches a real file below `public_html` — such as `/assets/logo.svg` — links straight to the file. Bare paths such as `docs/installation` and `./`/`../` forms resolve the same site-relative way; they never become current-page-relative links. Legacy `?page=` and `index.php?page=` destinations still work.

@@ -15,7 +15,7 @@ PageKitchen is a small PHP application core for file-backed websites and product
 - Query-compatible URLs for Apache and nginx without mandatory rewrites
 - Static-first defaults with optional database and auth capabilities
 
-Start with [installation](index.php?page=docs/installation), then use the [documentation](index.php?page=docs) to configure content, themes, plugins, and deployment.
+Start with [installation](/docs/installation), then use the [documentation](/docs) to configure content, themes, plugins, and deployment.
 
 ## Design goals
 

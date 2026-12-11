@@ -11,20 +11,20 @@ These pages explain the parts of PageKitchen that are safe to use in a public up
 
 ## Get started
 
-- [Installation](index.php?page=docs/installation) — requirements, local development, and first verification.
-- [Configuration](index.php?page=docs/configuration) — site metadata, navigation, routing mode, and plugin loading.
-- [Content](index.php?page=docs/content) — Markdown pages, resources, frontmatter, and publication state.
+- [Installation](/docs/installation) — requirements, local development, and first verification.
+- [Configuration](/docs/configuration) — site metadata, navigation, routing mode, and plugin loading.
+- [Content](/docs/content) — Markdown pages, resources, frontmatter, and publication state.
 
 ## Extend the site
 
-- [Themes](index.php?page=docs/themes) — presentation overrides and theme assets.
-- [Plugins](index.php?page=docs/plugins) — manifests, routes, hooks, views, and plugin assets.
-- [Downstream products](index.php?page=docs/downstream) — using PageKitchen as the neutral upstream core.
+- [Themes](/docs/themes) — presentation overrides and theme assets.
+- [Plugins](/docs/plugins) — manifests, routes, hooks, views, and plugin assets.
+- [Downstream products](/docs/downstream) — using PageKitchen as the neutral upstream core.
 
 ## Operate and contribute
 
-- [Deployment](index.php?page=docs/deployment) — Apache, nginx, public files, and optional clean URLs.
-- [Security model](index.php?page=docs/security) — content escaping, asset validation, forms, and headers.
-- [Troubleshooting](index.php?page=docs/troubleshooting) — common routing, asset, configuration, and contact problems.
-- [Development](index.php?page=docs/development) — project rules, naming, tests, contributor signing, and verification.
-- [License](index.php?page=license) — public license, contributor agreement, and downstream licensing notes.
+- [Deployment](/docs/deployment) — Apache, nginx, public files, and optional clean URLs.
+- [Security model](/docs/security) — content escaping, asset validation, forms, and headers.
+- [Troubleshooting](/docs/troubleshooting) — common routing, asset, configuration, and contact problems.
+- [Development](/docs/development) — project rules, naming, tests, contributor signing, and verification.
+- [License](/license) — public license, contributor agreement, and downstream licensing notes.

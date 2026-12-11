@@ -28,7 +28,7 @@ The included development wrapper starts PHP's built-in server with the correct d
 php scripts/serve.php
 ```
 
-Open `http://127.0.0.1:8000/`. Query-mode URLs such as `index.php?page=docs/installation` work without rewrite rules.
+Open `http://127.0.0.1:8000/`. Query-mode URLs such as `/docs/installation` work without rewrite rules.
 
 ## Configure the site
 
@@ -42,7 +42,7 @@ Set `site.name`, `site.base_url`, navigation, theme, and enabled plugins. The lo
 
 ## Optional clean URLs
 
-The default `query` routing mode is portable and needs no rewrite rules. Set `routing.mode` to `path` only when Apache or nginx provides front-controller rewrites. See [deployment](index.php?page=docs/deployment).
+The default `query` routing mode is portable and needs no rewrite rules. Set `routing.mode` to `path` only when Apache or nginx provides front-controller rewrites. See [deployment](/docs/deployment).
 
 ## Verify the installation
 

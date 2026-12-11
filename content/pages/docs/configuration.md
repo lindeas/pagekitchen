@@ -42,7 +42,7 @@ The separate `footer_copyright` item uses `from`, optional `to`, and optional `o
 
 ## Routing mode
 
-The default mode is `query`, which supports URLs such as `index.php?page=docs/installation` without rewrite rules. `path` mode is optional and requires front-controller rewrites.
+The default mode is `query`, which supports URLs such as `/docs/installation` without rewrite rules. `path` mode is optional and requires front-controller rewrites.
 
 ## Plugins
 
@@ -52,4 +52,4 @@ Plugins are enabled explicitly:
 'plugins' => ['enabled' => ['contact']],
 ```
 
-A plugin is skipped when its declared database or auth requirement is disabled. See [plugins](index.php?page=docs/plugins) for the plugin contract.
+A plugin is skipped when its declared database or auth requirement is disabled. See [plugins](/docs/plugins) for the plugin contract.

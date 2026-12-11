@@ -25,7 +25,7 @@ final class Kernel
     {
         $this->config = Config::load($root);
         $this->view = new View($root, (string)$this->config->get('theme', 'base'));
-        $this->content = new ContentRepository($root . '/content');
+        $this->content = new ContentRepository($root . '/content', fn(string $url): string => $this->resolveSiteUrl($url));
     }
 
     public static function boot(string $root): self
@@ -120,6 +120,38 @@ final class Kernel
             return $baseUrl . '/' . $path;
         }
         return $baseUrl . '/?page=' . $path;
+    }
+
+    /**
+     * Resolve a site-relative Markdown destination to an href.
+     *
+     * Files that really exist below public_html are served directly, so they
+     * only need the deployment base path. Every other `/` path goes through
+     * the router, which makes page and controller links work in both query
+     * and clean-path mode without authors knowing the routing mode.
+     */
+    private function resolveSiteUrl(string $url): string
+    {
+        $parts = parse_url($url) ?: [];
+        $path = (string)($parts['path'] ?? '/');
+        $rel = ltrim($path, '/');
+        // `./` and `../` prefixes cannot express current-page-relative intent
+        // portably, so they are normalized to the same site-relative target.
+        $rel = (string)preg_replace('#^(\.\.?/)+#', '', $rel);
+        if ($rel !== '' && !str_contains($rel, '..') && is_file($this->root . '/public_html/' . $rel)) {
+            $href = rtrim($this->urlFor(''), '/') . $path;
+        } else {
+            $href = $this->urlFor($rel);
+        }
+        $query = (string)($parts['query'] ?? '');
+        if ($query !== '') {
+            $href .= (str_contains($href, '?') ? '&' : '?') . $query;
+        }
+        $fragment = (string)($parts['fragment'] ?? '');
+        if ($fragment !== '') {
+            $href .= '#' . $fragment;
+        }
+        return $href;
     }
 
     /**

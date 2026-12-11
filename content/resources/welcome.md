@@ -13,7 +13,7 @@ Normal pages describe the site structure: about, installation, documentation, fe
 
 ## File placement
 
-A resource file such as `content/resources/welcome.md` is available at `/resources/welcome` or `index.php?page=resources/welcome`. Nested filenames below `content/resources/` create nested resource slugs.
+A resource file such as `content/resources/welcome.md` is available at `/resources/welcome` in path mode or `?page=resources/welcome` in query mode. Nested filenames below `content/resources/` create nested resource slugs.
 
 ## Authoring
 

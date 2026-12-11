@@ -11,7 +11,7 @@ robots: index,follow
 
 Check that the Markdown file exists below `content/pages/` or `content/resources/`, has `status: published`, and uses the expected path. The file path is the route; frontmatter cannot move it.
 
-If clean-path URLs fail but `index.php?page=...` works, the web server is not forwarding missing paths to `public_html/index.php`. Keep `routing.mode` as `query` or add the required rewrite rule.
+If clean-path URLs fail but `/...` works, the web server is not forwarding missing paths to `public_html/index.php`. Keep `routing.mode` as `query` or add the required rewrite rule.
 
 ## Links point to the wrong host or path
 

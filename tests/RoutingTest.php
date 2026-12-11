@@ -67,13 +67,15 @@ return [
 PHP);
     file_put_contents($root . '/config/redirects.php', "<?php\nreturn ['/old' => '/about'];\n");
     file_put_contents($root . '/app/Views/layouts/base.php', 'layout[<?= $url_for(\'about\') ?>]<?= $content ?>');
-    file_put_contents($root . '/app/Views/pages/page.php', 'page:<?= htmlspecialchars($page[\'meta\'][\'title\'], ENT_QUOTES, \'UTF-8\') ?>');
+    file_put_contents($root . '/app/Views/pages/page.php', 'page:<?= htmlspecialchars($page[\'meta\'][\'title\'], ENT_QUOTES, \'UTF-8\') ?>::<?= $page[\'html\'] ?>');
     file_put_contents($root . '/app/Views/pages/resources.php', 'resources-index');
     file_put_contents($root . '/app/Views/errors/404.php', 'missing');
-    file_put_contents($root . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome body.\n");
+    file_put_contents($root . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome body. [svc](/services/example-service) [res](/resources) [miss](/missing-page) [root](/) ![img](/assets/test.css) [bare](resources/welcome) [dot](./about) [up](../services/example-service)\n");
     file_put_contents($root . '/content/pages/about.md', "---\ntitle: About us\n---\n\nAbout body.\n");
     file_put_contents($root . '/content/pages/services/example-service.md', "---\ntitle: Example service\n---\n\nService body.\n");
     file_put_contents($root . '/content/resources/welcome.md', "---\ntitle: Welcome\n---\n\nResource body.\n");
+    mkdir($root . '/public_html/assets', 0777, true);
+    file_put_contents($root . '/public_html/assets/test.css', 'fixture');
 
     return $root;
 }
@@ -112,6 +114,16 @@ PluginRouteRegistry::register('fixture', 'services', [
 $response = $kernel->handle(new Request('GET', '/services/example-service', [], [], []));
 ok($response->status() === 200 && $response->body() === 'plugin:example-service', 'plugin prefix beats broad content catch-all');
 
+$response = $kernel->handle(new Request('GET', '/', [], [], []));
+ok(str_contains($response->body(), 'href="/?page=services/example-service"'), 'site-relative page link resolves through router');
+ok(str_contains($response->body(), 'href="/?page=resources"'), 'site-relative controller route resolves through router');
+ok(str_contains($response->body(), 'src="/assets/test.css"'), 'site-relative link to a real file keeps file URL');
+ok(str_contains($response->body(), 'href="/?page=missing-page"'), 'unknown site-relative link still routes through the app');
+ok(str_contains($response->body(), 'href="/"'), 'root link resolves to the deployment base');
+ok(str_contains($response->body(), 'href="/?page=resources/welcome"'), 'bare relative link resolves site-relative');
+ok(str_contains($response->body(), 'href="/?page=about"'), 'dot-relative link normalizes site-relative');
+ok(substr_count($response->body(), 'href="/?page=services/example-service"') === 2, 'parent-relative link normalizes site-relative');
+
 // Simulate Apache serving the app below /pagekitchen without rewrite rules.
 $_SERVER['SCRIPT_NAME'] = '/pagekitchen/index.php';
 $subdirRoot = makeAppRoot('http://localhost/pagekitchen');
@@ -119,6 +131,10 @@ $subdirKernel = Kernel::boot($subdirRoot);
 $response = $subdirKernel->handle(new Request('GET', '/pagekitchen', ['page' => 'about'], [], []));
 ok($response->status() === 200, 'subdirectory query URL routes');
 ok(str_contains($response->body(), 'layout[/pagekitchen/?page=about]'), 'subdirectory generated links keep base path');
+
+$response = $subdirKernel->handle(new Request('GET', '/pagekitchen', [], [], []));
+ok(str_contains($response->body(), 'href="/pagekitchen/?page=services/example-service"'), 'subdirectory site-relative page link keeps base path');
+ok(str_contains($response->body(), 'src="/pagekitchen/assets/test.css"'), 'subdirectory site-relative file link keeps base path');
 
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);
