@@ -1,8 +1,10 @@
 # Downstream sync runbook (template)
 
 Copy this file into a downstream repository and replace the placeholders.
-It records the routine for pulling PageKitchen core updates into a product
-repo without losing product work.
+Rename it after the deployment — e.g. `docs/mysite-sync.md` — and name the
+companion script the same way (`mysite-sync.sh`) so the pair is obviously
+product-owned. It records the routine for pulling PageKitchen core updates
+into a product repo without losing product work.
 
 ## Remotes
 
@@ -20,6 +22,12 @@ git push -u origin main
 ```
 
 ## Routine upgrade
+
+`docs/downstream-sync.sh.example` is a ready-made script for these steps:
+copy it to the downstream repo root as `<deployment>-sync.sh`, adjust
+`OWNED_PATHS`, and it runs the clean-tree check, fetch, merge, conflict
+auto-resolution, tests, and push. The manual steps below remain for when
+the script cannot finish safely.
 
 Run upgrades in a development checkout, never on the live site:
 
