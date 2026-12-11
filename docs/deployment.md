@@ -53,7 +53,7 @@ location ~ \.php$ {
 
 Set `site.base_url` in `config/pagekitchen.conf.php`. `/sitemap.xml` and `/robots.txt` are then generated dynamically. `scripts/generate-sitemap.php` is optional for deliberate static exports.
 
-Site presentation is also configuration-driven: `site.name`, `site.slogan`, `site.language`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, `site.footer_text`, optional `site.footer_credit`, and optional `site.footer_credit_url` feed the base layout, while the top-level `navigation` and `footer_navigation` lists control header and footer links. Navigation entries use `path` for internal pages or an absolute `url` for external links. Content frontmatter may override page-specific SEO fields such as `title`, `seo_title`, `description`, `robots`, `status`, `image`, and `og_type`.
+Site presentation is also configuration-driven: `site.name`, `site.slogan`, `site.language`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, `site.footer_text`, optional `site.footer_credit`, and optional `site.footer_credit_url` feed the base layout, while the top-level `navigation`, `footer_navigation`, `footer_license`, and `social_links` settings control header links, footer links, the license item, and external profile links. Navigation entries use `path` for internal pages or an absolute `url` for external links; social entries always require an absolute `http` or `https` URL plus a `label`, a validated local `icon`, or both. Content frontmatter may override page-specific SEO fields such as `title`, `seo_title`, `description`, `robots`, `status`, `image`, and `og_type`.
 
 ## Theme and plugin assets
 

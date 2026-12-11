@@ -9,6 +9,8 @@ $site = $site ?? ['name' => 'PageKitchen', 'slogan' => '', 'language' => 'en'];
 $meta = $meta ?? [];
 $navigation = is_array($navigation ?? null) ? $navigation : [];
 $footerNavigation = is_array($footer_navigation ?? null) ? $footer_navigation : [];
+$footerLicenseConfig = is_array($footer_license ?? null) ? [$footer_license] : [];
+$socialLinksConfig = is_array($social_links ?? null) ? $social_links : [];
 $siteName = (string)($site['name'] ?? 'PageKitchen');
 $siteSlogan = (string)($site['slogan'] ?? '');
 $footerText = trim((string)($site['footer_text'] ?? 'Powered by PageKitchen.'));
@@ -92,6 +94,81 @@ $buildNavigationItems = static function (array $items) use ($url_for, $currentPa
 };
 $navigationItems = $buildNavigationItems($navigation);
 $footerNavigationItems = $buildNavigationItems($footerNavigation);
+$footerLicenseItems = $buildNavigationItems($footerLicenseConfig);
+$footerLicenseItem = $footerLicenseItems[0] ?? null;
+$footerLicenseLabel = trim((string)($footerLicenseConfig[0]['label'] ?? ''));
+$socialBundledIcons = array_fill_keys([
+    'bluesky',
+    'code',
+    'discord',
+    'facebook',
+    'git',
+    'github',
+    'gitlab',
+    'globe',
+    'instagram',
+    'linkedin',
+    'mail',
+    'mastodon',
+    'rss',
+    'telegram',
+    'whatsapp',
+    'x',
+    'youtube',
+], true);
+$socialLinks = [];
+foreach ($socialLinksConfig as $item) {
+    if (!is_array($item)) {
+        continue;
+    }
+    $itemLabel = trim((string)($item['label'] ?? ''));
+    $itemUrl = trim((string)($item['url'] ?? ''));
+    // Social entries are deliberately external-only; internal pages belong in
+    // the regular navigation lists where `url_for` can preserve routing mode.
+    if (!preg_match('#^https?://#i', $itemUrl)) {
+        continue;
+    }
+
+    $iconPath = trim((string)($item['icon'] ?? ''), '/');
+    $iconName = strtolower(pathinfo($iconPath, PATHINFO_FILENAME));
+    $iconExtension = strtolower(pathinfo($iconPath, PATHINFO_EXTENSION));
+    $iconUrl = '';
+    $iconValid = $iconPath !== ''
+        && preg_match('/^[A-Za-z0-9_.\/-]+$/', $iconPath)
+        && !str_contains($iconPath, '..')
+        && in_array($iconExtension, ['svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'], true);
+    if ($iconValid) {
+        foreach (explode('/', $iconPath) as $segment) {
+            if ($segment === '' || str_starts_with($segment, '.')) {
+                $iconValid = false;
+                break;
+            }
+        }
+    }
+    if ($iconValid) {
+        // Public icons resolve directly below the app base path. Extension
+        // icons use the routed assets/plugins|themes paths instead.
+        $iconUrl = str_starts_with($iconPath, 'assets/plugins/') || str_starts_with($iconPath, 'assets/themes/')
+            ? $url_for($iconPath)
+            : $basePath . '/' . $iconPath;
+        if (!preg_match('#^[A-Za-z0-9_.~\/:?&=%-]+$#', $iconUrl)) {
+            $iconUrl = '';
+        }
+    }
+
+    $iconLabel = trim(str_replace(['-', '_'], ' ', $iconName));
+    if ($itemLabel === '' && ($iconUrl === '' || $iconLabel === '')) {
+        continue;
+    }
+    $socialLinks[] = [
+        'label' => $itemLabel,
+        'url' => $itemUrl,
+        'icon' => $iconUrl,
+        'icon_name' => $iconName,
+        'icon_mode' => str_starts_with($iconPath, 'assets/icons/') && isset($socialBundledIcons[$iconName]) ? 'mask' : 'image',
+        'accessible_label' => $itemLabel !== '' ? $itemLabel : $iconLabel,
+    ];
+}
 ?><!doctype html>
 <html lang="<?= htmlspecialchars($site['language'] ?? 'en', ENT_QUOTES, 'UTF-8') ?>">
 <head>
@@ -152,8 +229,29 @@ $footerNavigationItems = $buildNavigationItems($footerNavigation);
 <?php endforeach; ?>
         </nav>
 <?php endif; ?>
-<?php if ($footerText !== '' || $footerCredit !== ''): ?>
-        <p>
+<?php if ($socialLinks): ?>
+        <nav class="social-links" aria-label="Social links">
+<?php foreach ($socialLinks as $item): ?>
+            <a href="<?= htmlspecialchars($item['url'], ENT_QUOTES, 'UTF-8') ?>"<?php if ($item['label'] === ''): ?> class="social-icon-only" aria-label="<?= htmlspecialchars($item['accessible_label'], ENT_QUOTES, 'UTF-8') ?>"<?php endif; ?>>
+<?php if ($item['icon'] !== '' && $item['icon_mode'] === 'mask'): ?>
+                <span class="social-icon social-icon-<?= htmlspecialchars($item['icon_name'], ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true"></span>
+<?php elseif ($item['icon'] !== ''): ?>
+                <img class="social-raster-icon" src="<?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>" width="20" height="20" alt="">
+<?php endif; ?>
+<?php if ($item['label'] !== ''): ?>
+                <span><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+<?php endif; ?>
+            </a>
+<?php endforeach; ?>
+        </nav>
+<?php endif; ?>
+<?php if ($footerLicenseItem || $footerLicenseLabel !== '' || $footerText !== '' || $footerCredit !== ''): ?>
+        <p class="footer-meta">
+<?php if ($footerLicenseItem): ?>
+            <a class="footer-license" href="<?= htmlspecialchars($footerLicenseItem['url'], ENT_QUOTES, 'UTF-8') ?>"<?= $footerLicenseItem['current'] ? ' aria-current="' . htmlspecialchars($footerLicenseItem['current'], ENT_QUOTES, 'UTF-8') . '"' : '' ?>><?= htmlspecialchars($footerLicenseItem['label'], ENT_QUOTES, 'UTF-8') ?></a>
+<?php elseif ($footerLicenseLabel !== ''): ?>
+            <span class="footer-license"><?= htmlspecialchars($footerLicenseLabel, ENT_QUOTES, 'UTF-8') ?></span>
+<?php endif; ?>
 <?php if ($footerText !== ''): ?>
             <span><?= htmlspecialchars($footerText, ENT_QUOTES, 'UTF-8') ?></span>
 <?php endif; ?>

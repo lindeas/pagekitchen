@@ -11,6 +11,7 @@ namespace PageKitchen\Plugins\Contact\Services;
  * file transport, which writes complete messages to a local spool directory
  * without pretending that email infrastructure exists when it does not.
  */
+
 final class ContactMailer
 {
     public function __construct(

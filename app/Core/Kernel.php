@@ -60,11 +60,17 @@ final class Kernel
         $this->site = is_array($filteredSite) ? $filteredSite : (array)$this->config->get('site', []);
         $navigation = Hooks::apply('navigation.items', $this->config->get('navigation', []), ['kernel' => $this, 'request' => $request]);
         $footerNavigation = Hooks::apply('footer.navigation', $this->config->get('footer_navigation', []), ['kernel' => $this, 'request' => $request]);
+        $footerLicenseConfig = $this->config->get('footer_license', []);
+        $footerLicense = Hooks::apply('footer.license', is_array($footerLicenseConfig) ? $footerLicenseConfig : [], ['kernel' => $this, 'request' => $request]);
+        $socialLinksConfig = $this->config->get('social_links', []);
+        $socialLinks = Hooks::apply('social.links', is_array($socialLinksConfig) ? $socialLinksConfig : [], ['kernel' => $this, 'request' => $request]);
         $styles = Hooks::apply('assets.styles', [], ['kernel' => $this, 'request' => $request]);
         $scripts = Hooks::apply('assets.scripts', [], ['kernel' => $this, 'request' => $request]);
         $this->view->share('site', $this->site);
         $this->view->share('navigation', $navigation);
         $this->view->share('footer_navigation', $footerNavigation);
+        $this->view->share('footer_license', $footerLicense);
+        $this->view->share('social_links', $socialLinks);
         $this->view->share('url_for', fn(string $path = ''): string => $this->urlFor($path));
         $this->view->share('extension_styles', $this->assetUrls(is_array($styles) ? $styles : []));
         $this->view->share('extension_scripts', $this->assetUrls(is_array($scripts) ? $scripts : []));

@@ -45,8 +45,8 @@ to simulate web-server state. Keep that simulation explicit in the test.
 | `AssetServingTest`      | routed assets, enabled plugins, traversal and source protection   |
 | `ContactPluginTest`     | contact form, CSRF, validation, honeypot, delivery                |
 | `ContentRepositoryTest` | frontmatter, nested content, path traversal refusal               |
-| `ExtensionHooksTest`    | site, navigation, footer, and asset filters through plugin boot   |
-| `HeadTest`              | metadata, navigation, footer, skip link, and extension assets     |
+| `ExtensionHooksTest`    | site, navigation, footer, license, social, and asset filters      |
+| `HeadTest`              | metadata, navigation, footer, license, social, and assets         |
 | `MarkdownTest`          | formatting subset, escaping, unsafe URL handling                  |
 | `PluginAndViewTest`     | plugin capabilities, config merge, theme/plugin view fallback     |
 | `RoutingTest`           | query mode, subdirectories, methods, redirects                    |

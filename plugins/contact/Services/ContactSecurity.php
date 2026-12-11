@@ -10,6 +10,7 @@ namespace PageKitchen\Plugins\Contact\Services;
  * when the contact feature is actually used. Flash messages let a successful
  * POST redirect back to the form without resubmitting it on refresh.
  */
+
 final class ContactSecurity
 {
     private const SESSION_KEY = 'pagekitchen_contact_csrf';

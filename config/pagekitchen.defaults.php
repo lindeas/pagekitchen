@@ -32,8 +32,11 @@ return [
     ],
     'footer_navigation' => [
         ['label' => 'Docs', 'path' => 'docs'],
-        ['label' => 'License', 'path' => 'license'],
     ],
+    // Optional license text/link shown beside the footer credit. Set to [] to hide it.
+    'footer_license' => ['label' => 'GPL-2.0-or-later', 'path' => 'license'],
+    // Optional external profile links shown in the footer; each needs a label, an icon, or both.
+    'social_links' => [],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
     'database' => ['enabled' => false],

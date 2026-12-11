@@ -34,6 +34,10 @@ Navigation entries use `path` for internal pages:
 
 An absolute `url` may be used for external links. Internal links must use `path` so query mode and subdirectory deployments keep working. A separate `footer_navigation` list uses the same entry format and renders beside the footer text.
 
+External social or profile links use the separate `social_links` list. Each entry needs an absolute `http` or `https` `url` plus either a `label`, a validated `icon`, or both. Icon-only links use the icon filename as their accessible name, so choose a meaningful filename. An `icon` may point to a public asset such as `assets/icons/github.svg` or an extension asset route such as `assets/plugins/example/assets/icon.svg`. Bundled starter icons live under `public_html/assets/icons/` and switch to their service color on hover. They render between footer navigation and the footer credit.
+
+The dedicated `footer_license` item uses `label`, with optional `path` for an internal page or `url` for an external link. Set it to `[]` to hide the license item. It renders beside the footer credit rather than inside general footer navigation.
+
 ## Routing mode
 
 The default mode is `query`, which supports URLs such as `index.php?page=docs/installation` without rewrite rules. `path` mode is optional and requires front-controller rewrites.

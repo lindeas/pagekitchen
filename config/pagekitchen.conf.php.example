@@ -1,16 +1,10 @@
 <?php
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-/**
- * Example local configuration.
- * Copy this file to `pagekitchen.conf.php` outside version control. Only keys
- * that differ from the defaults need to be kept in the local copy.
- */
-
 return [
     'site' => [
-        'name' => 'Example Site',
-        'slogan' => 'Built with PageKitchen',
+        'name' => 'PageKitchen',
+        'slogan' => 'A lightweight PHP web foundation',
         'base_url' => 'https://example.com',
         'language' => 'en',
         // Paths below the application base path. Set either to an empty string to omit it.
@@ -32,7 +26,28 @@ return [
     ],
     'footer_navigation' => [
         ['label' => 'Docs', 'path' => 'docs'],
-        ['label' => 'License', 'path' => 'license'],
+    ],
+    // Optional license text/link shown beside the footer credit. Set to [] to hide it.
+    'footer_license' => ['label' => 'GPL-2.0-or-later', 'path' => 'license'],
+    // Optional external profile links shown in the footer. Entries need a label, an icon, or both.
+    // Bundled icons switch to their service color on hover.
+    'social_links' => [
+        ['url' => 'https://github.com/lindeas/pagekitchen', 'icon' => 'assets/icons/github.svg'],
+        // ['label' => 'GitHub', 'url' => 'https://github.com/your-account', 'icon' => 'assets/icons/github.svg'],
+        // ['label' => 'GitLab', 'url' => 'https://gitlab.com/your-account', 'icon' => 'assets/icons/gitlab.svg'],
+        // ['label' => 'Source code', 'url' => 'https://example.com/sourcecode', 'icon' => 'assets/icons/code.svg'],
+        // ['label' => 'LinkedIn', 'url' => 'https://www.linkedin.com/in/your-name', 'icon' => 'assets/icons/linkedin.svg'],
+        // ['label' => 'Mastodon', 'url' => 'https://mastodon.social/@your-name', 'icon' => 'assets/icons/mastodon.svg'],
+        // ['label' => 'Bluesky', 'url' => 'https://bsky.app/profile/your-handle', 'icon' => 'assets/icons/bluesky.svg'],
+        // ['label' => 'X', 'url' => 'https://x.com/your-name', 'icon' => 'assets/icons/x.svg'],
+        // ['label' => 'Facebook', 'url' => 'https://www.facebook.com/your-page', 'icon' => 'assets/icons/facebook.svg'],
+        // ['label' => 'Instagram', 'url' => 'https://www.instagram.com/your-name', 'icon' => 'assets/icons/instagram.svg'],
+        // ['label' => 'YouTube', 'url' => 'https://www.youtube.com/@your-channel', 'icon' => 'assets/icons/youtube.svg'],
+        // ['label' => 'Discord', 'url' => 'https://discord.gg/your-invite', 'icon' => 'assets/icons/discord.svg'],
+        // ['label' => 'Telegram', 'url' => 'https://t.me/your-name', 'icon' => 'assets/icons/telegram.svg'],
+        // ['label' => 'WhatsApp', 'url' => 'https://wa.me/1234567890', 'icon' => 'assets/icons/whatsapp.svg'],
+        // ['label' => 'RSS feed', 'url' => 'https://example.com/feed.xml', 'icon' => 'assets/icons/rss.svg'],
+        // ['label' => 'Website', 'url' => 'https://example.com', 'icon' => 'assets/icons/globe.svg'],
     ],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],

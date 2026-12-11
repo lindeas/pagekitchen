@@ -17,7 +17,7 @@ Public static requests do not initialize a database, auth session, migrations, o
 
 Themes own presentation and may override core or plugin views. Plugins own behavior and may register routes, hooks, filters, services, views, and assets. Product-specific behavior must remain downstream in product plugins, product themes, content, and configuration.
 
-Theme and plugin assets remain in their source folders and are exposed through validated asset routes. Enabled plugins may add stylesheets or scripts through `assets.styles` and `assets.scripts`; themes may link their own source-folder assets through `url_for(pk_theme_asset_path(...))`. The routes reject traversal and non-asset file types, so PHP source is not downloadable. Plugins may also adjust header/footer navigation and site metadata through documented filters.
+Theme and plugin assets remain in their source folders and are exposed through validated asset routes. Enabled plugins may add stylesheets or scripts through `assets.styles` and `assets.scripts`; themes may link their own source-folder assets through `url_for(pk_theme_asset_path(...))`. The routes reject traversal and non-asset file types, so PHP source is not downloadable. Plugins may also adjust header/footer navigation, the footer license, social links, and site metadata through documented filters.
 
 ## Downstream ownership
 
@@ -41,7 +41,7 @@ Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names ar
 
 ## Configuration-facing presentation
 
-`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, `site.footer_text`, optional `site.footer_credit`, and optional `site.footer_credit_url` drive the base layout. `navigation` and `footer_navigation` are top-level lists of `label`/`path` items for internal pages; an absolute `url` may be used instead for external links. Plugins can adjust them through `navigation.items` and `footer.navigation`. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
+`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, `site.footer_text`, optional `site.footer_credit`, and optional `site.footer_credit_url` drive the base layout. `navigation` and `footer_navigation` are top-level lists of `label`/`path` items for internal pages; an absolute `url` may be used instead for external links. `footer_license` is an optional single `label` item beside the footer credit, with optional `path` or `url` for linking it. `social_links` is a separate top-level list of external `url` profile links, each with a `label`, a validated `icon`, or both, rendered in the footer. Plugins can adjust these through `navigation.items`, `footer.navigation`, `footer.license`, and `social.links`. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
 
 ## Testing
 

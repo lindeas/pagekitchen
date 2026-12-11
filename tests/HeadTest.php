@@ -55,7 +55,17 @@ $view->share('navigation', [
 ]);
 $view->share('footer_navigation', [
     ['label' => 'Docs', 'path' => 'docs'],
-    ['label' => 'License', 'path' => 'license'],
+]);
+$view->share('footer_license', ['label' => 'GPL-2.0-or-later', 'path' => 'license']);
+$view->share('social_links', [
+    ['label' => 'Code', 'url' => 'https://code.example.test', 'icon' => 'assets/icons/code.svg'],
+    ['url' => 'https://icon-only.example.test', 'icon' => 'assets/icons/github.svg'],
+    ['label' => 'Plugin', 'url' => 'https://plugin.example.test', 'icon' => 'assets/plugins/example/assets/icon.svg'],
+    ['label' => 'Bad icon', 'url' => 'https://bad-icon.example.test', 'icon' => '../secret.svg'],
+    ['label' => 'Unsafe', 'url' => 'javascript:social(1)'],
+    ['label' => 'Internal', 'url' => '/internal-social'],
+    ['label' => '', 'url' => 'https://empty.example.test'],
+    'broken',
 ]);
 $view->share('extension_styles', ['/pagekitchen/?page=assets/themes/custom/assets/theme.css']);
 $view->share('extension_scripts', ['/pagekitchen/?page=assets/plugins/example/assets/example.js']);
@@ -92,7 +102,19 @@ ok(str_contains($html, '<a href="https://example.test">Built by Example</a>'), '
 ok(str_contains($html, 'class="skip-link" href="#content"'), 'skip-to-content link renders');
 ok(str_contains($html, '<main id="content">'), 'main content has skip target');
 ok(str_contains($html, 'class="footer-nav"'), 'footer navigation renders');
-ok(str_contains($html, 'href="/pagekitchen/?page=license"'), 'configured footer link renders');
+ok(str_contains($html, 'href="/pagekitchen/?page=license"'), 'configured footer license path renders');
+ok(str_contains($html, 'class="footer-license"'), 'dedicated footer license renders');
+ok(str_contains($html, '>GPL-2.0-or-later</a>'), 'configured footer license label renders');
+ok(str_contains($html, 'class="social-links"'), 'social link section renders');
+ok(str_contains($html, '<a href="https://code.example.test">'), 'configured social link renders');
+ok(str_contains($html, 'class="social-icon social-icon-code"'), 'bundled social icon uses a mask class');
+ok(str_contains($html, 'class="social-icon-only" aria-label="github"'), 'icon-only social link has an accessible label');
+ok(str_contains($html, 'class="social-icon social-icon-github"'), 'icon-only social link renders without text');
+ok(str_contains($html, '<img class="social-raster-icon" src="/pagekitchen/?page=assets/plugins/example/assets/icon.svg"'), 'extension social icon uses the asset route');
+ok(!str_contains($html, '../secret.svg'), 'invalid social icon path is skipped');
+ok(!str_contains($html, 'javascript:social'), 'unsafe social URL is skipped');
+ok(!str_contains($html, 'href="/internal-social"'), 'social links reject internal paths');
+ok(!str_contains($html, 'href="https://empty.example.test"'), 'social entry without label or icon is skipped');
 ok(str_contains($html, '<link rel="stylesheet" href="/pagekitchen/?page=assets/themes/custom/assets/theme.css"'), 'extension stylesheet renders after base stylesheet');
 ok(str_contains($html, '<script src="/pagekitchen/?page=assets/plugins/example/assets/example.js" defer></script>'), 'extension script renders with deferred loading');
 
@@ -132,6 +154,20 @@ $noIconHtml = $view->renderPartial('layouts/base', [
     'site' => ['name' => 'No Icon Site', 'logo_icon' => ''],
 ]);
 ok(!str_contains($noIconHtml, 'brand-icon'), 'empty logo_icon omits the brand image');
+
+$textLicenseHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Text license</main>',
+    'title' => 'Text license',
+    'footer_license' => ['label' => 'Custom license'],
+]);
+ok(str_contains($textLicenseHtml, '<span class="footer-license">Custom license</span>'), 'footer license can render without a link');
+
+$noLicenseHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>No license</main>',
+    'title' => 'No license',
+    'footer_license' => [],
+]);
+ok(!str_contains($noLicenseHtml, 'footer-license'), 'empty footer license config hides the link');
 
 $unsafeFooterHtml = $view->renderPartial('layouts/base', [
     'content' => '<main>Footer</main>',

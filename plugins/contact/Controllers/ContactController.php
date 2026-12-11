@@ -16,6 +16,7 @@ use PageKitchen\Plugins\Contact\Services\ContactSecurity;
  * a session flash message so a browser refresh cannot silently send the same
  * message again.
  */
+
 final class ContactController
 {
     public function __construct(private Kernel $kernel) {}
