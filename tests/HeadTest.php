@@ -57,6 +57,7 @@ $view->share('footer_navigation', [
     ['label' => 'Docs', 'path' => 'docs'],
 ]);
 $view->share('footer_license', ['label' => 'GPL-2.0-or-later', 'path' => 'license']);
+$view->share('footer_copyright', ['owner' => 'Example Owner', 'from' => 2020, 'to' => 2024]);
 $view->share('social_links', [
     ['label' => 'Code', 'url' => 'https://code.example.test', 'icon' => 'assets/icons/code.svg'],
     ['url' => 'https://icon-only.example.test', 'icon' => 'assets/icons/github.svg'],
@@ -105,6 +106,7 @@ ok(str_contains($html, 'class="footer-nav"'), 'footer navigation renders');
 ok(str_contains($html, 'href="/pagekitchen/?page=license"'), 'configured footer license path renders');
 ok(str_contains($html, 'class="footer-license"'), 'dedicated footer license renders');
 ok(str_contains($html, '>GPL-2.0-or-later</a>'), 'configured footer license label renders');
+ok(str_contains($html, '<span class="footer-copyright">© 2020–2024 Example Owner</span>'), 'configured footer copyright renders');
 ok(str_contains($html, 'class="social-links"'), 'social link section renders');
 ok(str_contains($html, '<a href="https://code.example.test">'), 'configured social link renders');
 ok(str_contains($html, 'class="social-icon social-icon-code"'), 'bundled social icon uses a mask class');
@@ -168,6 +170,28 @@ $noLicenseHtml = $view->renderPartial('layouts/base', [
     'footer_license' => [],
 ]);
 ok(!str_contains($noLicenseHtml, 'footer-license'), 'empty footer license config hides the link');
+
+$currentYear = (int)date('Y');
+$currentCopyrightHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Current copyright</main>',
+    'title' => 'Current copyright',
+    'footer_copyright' => ['owner' => 'Current Owner', 'from' => $currentYear, 'to' => null],
+]);
+ok(str_contains($currentCopyrightHtml, '© ' . $currentYear . ' Current Owner'), 'copyright to year defaults to current year');
+
+$rangeCopyrightHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Range copyright</main>',
+    'title' => 'Range copyright',
+    'footer_copyright' => ['from' => 2020, 'to' => 2024],
+]);
+ok(str_contains($rangeCopyrightHtml, '© 2020–2024'), 'copyright owner is optional');
+
+$badCopyrightHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Bad copyright</main>',
+    'title' => 'Bad copyright',
+    'footer_copyright' => ['owner' => 'Bad Owner', 'from' => 'bad', 'to' => 2024],
+]);
+ok(!str_contains($badCopyrightHtml, 'footer-copyright'), 'invalid copyright from year hides the notice');
 
 $unsafeFooterHtml = $view->renderPartial('layouts/base', [
     'content' => '<main>Footer</main>',

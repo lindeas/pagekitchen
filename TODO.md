@@ -20,6 +20,10 @@
 4. ✅ **Add automated core smoke tests** — cover routing modes, content loading, markdown safety, redirects, and sitemap generation with fast standalone PHP tests.
 15. 🔴 **Add route-aware Markdown links** — replace hard-coded `index.php?page=...` destinations with internal route targets resolved through the active URL builder, so bundled content works in query mode, path mode, and subdirectories.
 16. 🔴 **Cover path routing mode in tests** — extend standalone routing and view checks so clean-path URL generation and nested-page navigation are verified, not only query mode.
+17. 🔴 **Adopt readable-source asset minification** — keep CSS and JS sources human-readable, generate the served `.min` files with a pure-PHP `build/minify.php` that skips unchanged files, and ship an optional pre-commit hook that re-minifies staged assets. `base.css` is currently hand-minified, which makes diffs unreadable.
+18. 🔴 **Adopt migration runner with schema ledger** — when the optional database module lands, use timestamped `database/migrations/` files, a `scripts/migrate.php` runner with lint, apply, verify, and baseline commands, a checksum ledger table, and a canonical `database/schema.sql`. The reference implementation has this working end to end.
+19. 🔴 **Add deployment self-check script** — `scripts/self-check.php` verifies that configuration loads, content and asset paths exist, writable directories are writable, and required PHP versions and extensions are present, with a non-zero exit on failure for ops monitoring.
+20. 🔴 **Add config consistency test** — verify every key in `config/pagekitchen.conf.php.example` exists in `config/pagekitchen.defaults.php` and flag stale example keys, so the configuration contract cannot drift silently.
 
 ## Section 2 — Modules and plugins
 

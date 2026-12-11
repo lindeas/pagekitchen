@@ -62,6 +62,8 @@ final class Kernel
         $footerNavigation = Hooks::apply('footer.navigation', $this->config->get('footer_navigation', []), ['kernel' => $this, 'request' => $request]);
         $footerLicenseConfig = $this->config->get('footer_license', []);
         $footerLicense = Hooks::apply('footer.license', is_array($footerLicenseConfig) ? $footerLicenseConfig : [], ['kernel' => $this, 'request' => $request]);
+        $footerCopyrightConfig = $this->config->get('footer_copyright', []);
+        $footerCopyright = Hooks::apply('footer.copyright', is_array($footerCopyrightConfig) ? $footerCopyrightConfig : [], ['kernel' => $this, 'request' => $request]);
         $socialLinksConfig = $this->config->get('social_links', []);
         $socialLinks = Hooks::apply('social.links', is_array($socialLinksConfig) ? $socialLinksConfig : [], ['kernel' => $this, 'request' => $request]);
         $styles = Hooks::apply('assets.styles', [], ['kernel' => $this, 'request' => $request]);
@@ -70,6 +72,7 @@ final class Kernel
         $this->view->share('navigation', $navigation);
         $this->view->share('footer_navigation', $footerNavigation);
         $this->view->share('footer_license', $footerLicense);
+        $this->view->share('footer_copyright', $footerCopyright);
         $this->view->share('social_links', $socialLinks);
         $this->view->share('url_for', fn(string $path = ''): string => $this->urlFor($path));
         $this->view->share('extension_styles', $this->assetUrls(is_array($styles) ? $styles : []));

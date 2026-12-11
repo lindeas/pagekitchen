@@ -10,3 +10,6 @@
 # Private downstream migration notes are not public project documentation.
 /docs/extraction-manifest.md
 /docs/retrofit-*.md
+
+# Machine-local agent context (reference checkouts, private notes).
+/AGENTS.local.md

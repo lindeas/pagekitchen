@@ -38,6 +38,8 @@ External social or profile links use the separate `social_links` list. Each entr
 
 The dedicated `footer_license` item uses `label`, with optional `path` for an internal page or `url` for an external link. Set it to `[]` to hide the license item. It renders beside the footer credit rather than inside general footer navigation.
 
+The separate `footer_copyright` item uses `from`, optional `to`, and optional `owner`. Set `to` to `null` to use the current year. A matching start and end year renders once; an empty list or invalid `from` hides the notice.
+
 ## Routing mode
 
 The default mode is `query`, which supports URLs such as `index.php?page=docs/installation` without rewrite rules. `path` mode is optional and requires front-controller rewrites.

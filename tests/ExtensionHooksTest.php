@@ -52,6 +52,7 @@ return [
     'navigation' => [['label' => 'Home', 'path' => '']],
     'footer_navigation' => [['label' => 'Docs', 'path' => 'docs']],
     'footer_license' => ['label' => 'Config license', 'path' => 'license'],
+    'footer_copyright' => ['owner' => 'Config Owner', 'from' => 2020],
     'social_links' => [['label' => 'Config social', 'url' => 'https://config.example.test']],
 ];
 PHP);
@@ -65,6 +66,7 @@ SITE:<?= htmlspecialchars($site['name'], ENT_QUOTES, 'UTF-8') ?>
 NAV:<?php foreach ($navigation as $item): ?>[<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
 FOOTER:<?php foreach ($footer_navigation as $item): ?>[<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
 LICENSE:<?= htmlspecialchars($footer_license['label'] ?? '', ENT_QUOTES, 'UTF-8') ?>
+COPYRIGHT:<?= htmlspecialchars($footer_copyright['owner'] ?? '', ENT_QUOTES, 'UTF-8') ?>
 SOCIAL:<?php foreach ($social_links as $item): ?>[<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
 STYLES:<?php foreach ($extension_styles as $style): ?>[<?= htmlspecialchars($style, ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
 SCRIPTS:<?php foreach ($extension_scripts as $script): ?>[<?= htmlspecialchars($script, ENT_QUOTES, 'UTF-8') ?>]<?php endforeach; ?>
@@ -91,6 +93,10 @@ pk_register_filter('footer.license', static function (array $item): array {
     $item['label'] = 'Filtered license';
     return $item;
 });
+pk_register_filter('footer.copyright', static function (array $item): array {
+    $item['owner'] = 'Filtered Owner';
+    return $item;
+});
 pk_register_filter('social.links', static function (array $items): array {
     $items[] = ['label' => 'Plugin social', 'url' => 'https://plugin.example.test'];
     return $items;
@@ -115,6 +121,7 @@ ok(str_contains($body, '[Home]'), 'empty internal path remains a valid home navi
 ok(str_contains($body, '[Plugin item]'), 'plugin can filter navigation items');
 ok(str_contains($body, '[Plugin footer]'), 'plugin can filter footer navigation items');
 ok(str_contains($body, 'LICENSE:Filtered license'), 'plugin can filter the footer license');
+ok(str_contains($body, 'COPYRIGHT:Filtered Owner'), 'plugin can filter the footer copyright');
 ok(str_contains($body, '[Config social]'), 'configured social links reach the view');
 ok(str_contains($body, '[Plugin social]'), 'plugin can filter social links');
 ok(str_contains($body, '[/?page=assets/plugins/example/assets/example.css]'), 'plugin stylesheet route reaches view');

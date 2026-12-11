@@ -97,6 +97,20 @@ $footerNavigationItems = $buildNavigationItems($footerNavigation);
 $footerLicenseItems = $buildNavigationItems($footerLicenseConfig);
 $footerLicenseItem = $footerLicenseItems[0] ?? null;
 $footerLicenseLabel = trim((string)($footerLicenseConfig[0]['label'] ?? ''));
+$footerCopyrightConfig = is_array($footer_copyright ?? null) ? $footer_copyright : [];
+$footerCopyrightOwner = trim((string)($footerCopyrightConfig['owner'] ?? ''));
+$footerCopyrightFrom = trim((string)($footerCopyrightConfig['from'] ?? ''));
+$footerCopyrightTo = $footerCopyrightConfig['to'] ?? null;
+$footerCopyrightText = '';
+if (preg_match('/^\d{4}$/', $footerCopyrightFrom)) {
+    $fromYear = (int)$footerCopyrightFrom;
+    $toYear = is_numeric($footerCopyrightTo) && preg_match('/^\d{4}$/', (string)$footerCopyrightTo)
+        ? (int)$footerCopyrightTo
+        : (int)date('Y');
+    $toYear = max($fromYear, $toYear);
+    $years = $fromYear === $toYear ? (string)$fromYear : $fromYear . '–' . $toYear;
+    $footerCopyrightText = '© ' . $years . ($footerCopyrightOwner !== '' ? ' ' . $footerCopyrightOwner : '');
+}
 $socialBundledIcons = array_fill_keys([
     'bluesky',
     'code',
@@ -245,22 +259,33 @@ foreach ($socialLinksConfig as $item) {
 <?php endforeach; ?>
         </nav>
 <?php endif; ?>
-<?php if ($footerLicenseItem || $footerLicenseLabel !== '' || $footerText !== '' || $footerCredit !== ''): ?>
-        <p class="footer-meta">
-<?php if ($footerLicenseItem): ?>
-            <a class="footer-license" href="<?= htmlspecialchars($footerLicenseItem['url'], ENT_QUOTES, 'UTF-8') ?>"<?= $footerLicenseItem['current'] ? ' aria-current="' . htmlspecialchars($footerLicenseItem['current'], ENT_QUOTES, 'UTF-8') . '"' : '' ?>><?= htmlspecialchars($footerLicenseItem['label'], ENT_QUOTES, 'UTF-8') ?></a>
-<?php elseif ($footerLicenseLabel !== ''): ?>
-            <span class="footer-license"><?= htmlspecialchars($footerLicenseLabel, ENT_QUOTES, 'UTF-8') ?></span>
+<?php if ($footerCopyrightText !== '' || $footerLicenseItem || $footerLicenseLabel !== '' || $footerText !== '' || $footerCredit !== ''): ?>
+        <ul class="footer-meta">
+<?php if ($footerCopyrightText !== '' || $footerLicenseItem || $footerLicenseLabel !== ''): ?>
+            <li class="footer-meta-group">
+<?php if ($footerCopyrightText !== ''): ?>
+                <span class="footer-copyright"><?= htmlspecialchars($footerCopyrightText, ENT_QUOTES, 'UTF-8') ?></span>
 <?php endif; ?>
+<?php if ($footerLicenseItem): ?>
+                <a class="footer-license" href="<?= htmlspecialchars($footerLicenseItem['url'], ENT_QUOTES, 'UTF-8') ?>"<?= $footerLicenseItem['current'] ? ' aria-current="' . htmlspecialchars($footerLicenseItem['current'], ENT_QUOTES, 'UTF-8') . '"' : '' ?>><?= htmlspecialchars($footerLicenseItem['label'], ENT_QUOTES, 'UTF-8') ?></a>
+<?php elseif ($footerLicenseLabel !== ''): ?>
+                <span class="footer-license"><?= htmlspecialchars($footerLicenseLabel, ENT_QUOTES, 'UTF-8') ?></span>
+<?php endif; ?>
+            </li>
+<?php endif; ?>
+<?php if ($footerText !== '' || $footerCredit !== ''): ?>
+            <li class="footer-meta-group">
 <?php if ($footerText !== ''): ?>
-            <span><?= htmlspecialchars($footerText, ENT_QUOTES, 'UTF-8') ?></span>
+                <span><?= htmlspecialchars($footerText, ENT_QUOTES, 'UTF-8') ?></span>
 <?php endif; ?>
 <?php if ($footerCredit !== '' && $footerCreditUrl !== ''): ?>
-            <a href="<?= htmlspecialchars($footerCreditUrl, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') ?></a>
+                <a href="<?= htmlspecialchars($footerCreditUrl, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') ?></a>
 <?php elseif ($footerCredit !== ''): ?>
-            <span><?= htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') ?></span>
+                <span><?= htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') ?></span>
 <?php endif; ?>
-        </p>
+            </li>
+<?php endif; ?>
+        </ul>
 <?php endif; ?>
     </footer>
 </body>

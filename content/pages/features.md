@@ -20,7 +20,7 @@ PageKitchen provides the pieces needed for a maintainable PHP site without requi
 
 - Theme view overrides
 - Theme overrides for plugin templates
-- Configured header/footer navigation, metadata, icons, social cards, social links, and license display
+- Configured header/footer navigation, metadata, icons, social cards, social links, license display, and copyright display
 - Safe Markdown output and neutral security headers
 
 ## Extension system

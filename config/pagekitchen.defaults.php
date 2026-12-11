@@ -35,6 +35,8 @@ return [
     ],
     // Optional license text/link shown beside the footer credit. Set to [] to hide it.
     'footer_license' => ['label' => 'GPL-2.0-or-later', 'path' => 'license'],
+    // Optional copyright notice. `to` may be null to use the current year.
+    'footer_copyright' => ['owner' => 'Lindeas', 'from' => 2026, 'to' => null],
     // Optional external profile links shown in the footer; each needs a label, an icon, or both.
     'social_links' => [],
     'theme' => 'base',
