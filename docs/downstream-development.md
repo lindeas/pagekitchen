@@ -34,6 +34,8 @@ The full-copy model is allowed because it is easy to run. Its cost is discipline
 
 Upstream plugin and theme directory names are reserved. Product extensions must use distinct names, preferably with a product-specific prefix such as `product-`.
 
+For the day-to-day pull/merge/push procedure, copy `docs/downstream-sync.md` into the downstream repository and adapt its remote names. It covers remote setup, the routine upgrade, and the conflict playbook.
+
 ## Upstream-first rule
 
 Every generic core change must be made in PageKitchen first:
