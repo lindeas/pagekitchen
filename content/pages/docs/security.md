@@ -1,7 +1,6 @@
 ---
 title: Security model
 description: The main safety boundaries built into PageKitchen.
-slug: docs/security
 template: page
 status: published
 robots: index,follow

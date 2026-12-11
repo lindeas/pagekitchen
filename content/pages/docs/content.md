@@ -1,7 +1,6 @@
 ---
 title: Content
 description: Create Markdown pages and resource articles in PageKitchen.
-slug: docs/content
 template: page
 status: published
 robots: index,follow
@@ -35,7 +34,7 @@ robots: index,follow
 ---
 ```
 
-Useful fields include `title`, optional `seo_title`, `description`, `template`, `status`, `robots`, `image`, and `og_type`. A `draft` status excludes the file from public pages and the sitemap.
+Useful fields include `title`, optional `seo_title`, `description`, `template`, `status`, `robots`, `image`, and `og_type`. A `draft` status excludes the file from public pages and the sitemap. There is no `slug` field — the file path decides the public URL, and a `slug` line in frontmatter is ignored.
 
 ## Safe Markdown
 

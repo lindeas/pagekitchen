@@ -1,7 +1,6 @@
 ---
 title: License
 description: PageKitchen licensing and contribution terms.
-slug: license
 template: page
 status: published
 robots: index,follow

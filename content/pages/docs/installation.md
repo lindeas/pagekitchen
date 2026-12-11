@@ -1,7 +1,6 @@
 ---
 title: Installation
 description: Install and run PageKitchen locally or on a PHP web server.
-slug: docs/installation
 template: page
 status: published
 robots: index,follow

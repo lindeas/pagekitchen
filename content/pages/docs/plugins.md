@@ -1,7 +1,6 @@
 ---
 title: Plugins
 description: Build PageKitchen features as explicit plugins with routes, hooks, views, and source-folder assets.
-slug: docs/plugins
 template: page
 status: published
 robots: index,follow

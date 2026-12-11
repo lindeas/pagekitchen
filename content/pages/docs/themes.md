@@ -1,7 +1,6 @@
 ---
 title: Themes
 description: Customize PageKitchen presentation with theme views and source-folder assets.
-slug: docs/themes
 template: page
 status: published
 robots: index,follow

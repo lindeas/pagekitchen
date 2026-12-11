@@ -1,7 +1,6 @@
 ---
 title: Deployment
 description: Deploy PageKitchen on Apache or nginx while exposing only the public web root.
-slug: docs/deployment
 template: page
 status: published
 robots: index,follow

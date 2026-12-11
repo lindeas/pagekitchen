@@ -1,7 +1,6 @@
 ---
 title: Documentation
 description: PageKitchen documentation for installation, configuration, content, themes, plugins, deployment, and downstream development.
-slug: docs
 template: page
 status: published
 robots: index,follow

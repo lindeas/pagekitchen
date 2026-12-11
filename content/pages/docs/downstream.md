@@ -1,7 +1,6 @@
 ---
 title: Downstream products
 description: Build private sites and products on the neutral PageKitchen core without forking core behavior.
-slug: docs/downstream
 template: page
 status: published
 robots: index,follow

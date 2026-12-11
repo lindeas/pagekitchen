@@ -1,7 +1,6 @@
 ---
 title: About PageKitchen
 description: What PageKitchen is and which projects it is designed to support.
-slug: about
 template: page
 status: published
 robots: index,follow

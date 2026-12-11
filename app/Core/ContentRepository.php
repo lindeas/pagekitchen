@@ -91,8 +91,8 @@ final class ContentRepository
             'status' => 'published',
             'robots' => 'index,follow',
         ];
-        // The file path is the routing source of truth. A frontmatter slug is
-        // treated as a convenience default only and cannot contradict the path.
+        // The file path is the routing source of truth; a frontmatter `slug`
+        // value carries no meaning and is always overwritten by the path slug.
         $meta['slug'] = $slug;
         return ['meta' => $meta, 'markdown' => $body, 'html' => Markdown::toHtml($body, $this->linkResolver), 'file' => $file];
     }

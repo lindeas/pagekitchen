@@ -1,7 +1,6 @@
 ---
 title: Development
 description: Develop PageKitchen with small PHP tests, explicit naming, and dependency-free verification.
-slug: docs/development
 template: page
 status: published
 robots: index,follow

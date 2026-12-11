@@ -1,7 +1,6 @@
 ---
 title: Features
 description: The main capabilities included in the PageKitchen core.
-slug: features
 template: page
 status: published
 robots: index,follow

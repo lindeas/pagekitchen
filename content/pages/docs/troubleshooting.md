@@ -1,7 +1,6 @@
 ---
 title: Troubleshooting
 description: Common PageKitchen routing, configuration, asset, and contact-form problems.
-slug: docs/troubleshooting
 template: page
 status: published
 robots: index,follow

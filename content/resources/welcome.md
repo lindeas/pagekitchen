@@ -1,7 +1,6 @@
 ---
 title: Resource articles
 description: How the PageKitchen resources collection differs from normal pages.
-slug: welcome
 template: page
 status: published
 robots: index,follow

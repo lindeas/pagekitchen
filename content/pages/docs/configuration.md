@@ -1,7 +1,6 @@
 ---
 title: Configuration
 description: Configure PageKitchen site metadata, navigation, routing mode, and enabled plugins.
-slug: docs/configuration
 template: page
 status: published
 robots: index,follow

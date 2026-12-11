@@ -1,7 +1,6 @@
 ---
 title: PageKitchen
 description: A lightweight PHP foundation for content websites and maintainable downstream products.
-slug: home
 template: page
 status: published
 robots: index,follow
