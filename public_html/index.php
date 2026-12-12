@@ -10,7 +10,11 @@ declare(strict_types=1);
  * server can all use the same boot path. Runtime decisions belong in Kernel.
  */
 
-$root = dirname(__DIR__);
+// Resolve through the filesystem, not string arithmetic: dirname() would
+// cut away a trailing symlink component before the kernel could follow it,
+// breaking deployments where the webroot is a symlink straight at
+// public_html. realpath() always lands inside the actual deployment.
+$root = realpath(__DIR__ . '/..');
 require $root . '/app/bootstrap.php';
 
 use PageKitchen\Core\Kernel;
