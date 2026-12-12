@@ -1,5 +1,6 @@
 <section class="content-page">
 <?php // Links go through `$url_for` so query-mode and path-mode deployments share this template. ?>
+    <?= $breadcrumbs ?? '' ?>
     <h1>Resources</h1>
 <?php if (!$resources): ?>
     <p>No resources are published yet.</p>

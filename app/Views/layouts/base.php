@@ -268,7 +268,13 @@ foreach ($socialLinksConfig as $item) {
 <?php if ($logoIcon !== ''): ?>
             <img class="brand-icon" src="<?= htmlspecialchars($logoIconUrl, ENT_QUOTES, 'UTF-8') ?>" width="28" height="28" alt="">
 <?php endif; ?>
-            <span><?= htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') ?></span>
+            <span class="brand-text">
+                <span class="brand-name"><?= htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') ?></span>
+<?php if ($siteSlogan !== ''): ?>
+<?php // Themes style or hide this; core only guarantees it is present. ?>
+                <span class="brand-slogan"><?= htmlspecialchars($siteSlogan, ENT_QUOTES, 'UTF-8') ?></span>
+<?php endif; ?>
+            </span>
         </a>
         <nav aria-label="Main navigation">
 <?php foreach ($navigationItems as $item): ?>
@@ -277,6 +283,9 @@ foreach ($socialLinksConfig as $item) {
         </nav>
     </header>
     <main id="content">
+<?php // Breadcrumbs are intentionally not emitted here: the layout receives
+// content as already-rendered HTML, so it could never place the trail inside
+// it. Page templates echo the shared `$breadcrumbs` where their design wants it. ?>
         <?= $content ?? '' ?>
     </main>
     <footer class="site-footer">

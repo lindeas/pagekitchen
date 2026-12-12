@@ -87,7 +87,8 @@ ok(str_contains($html, '<meta name="description" content="Page description."'), 
 ok(str_contains($html, '<meta name="robots" content="noindex,nofollow"'), 'robots metadata renders');
 ok(str_contains($html, '<link rel="icon" href="/pagekitchen/assets/favicon.svg"'), 'configured favicon path gets base path');
 ok(str_contains($html, '<img class="brand-icon" src="/pagekitchen/assets/icon.svg"'), 'configured brand icon gets base path');
-ok(str_contains($html, '<span>Example &lt;Site&gt;</span>'), 'brand site name remains visible');
+ok(str_contains($html, '<span class="brand-name">Example &lt;Site&gt;</span>'), 'brand site name remains visible');
+ok(str_contains($html, '<span class="brand-slogan">A test site.</span>'), 'configured slogan renders in the brand block');
 ok(str_contains($html, '<link rel="canonical" href="https://example.test/pagekitchen/?page=about"'), 'canonical URL renders');
 ok(str_contains($html, '<meta property="og:site_name" content="Example &lt;Site&gt;"'), 'Open Graph site name renders escaped');
 ok(str_contains($html, '<meta property="og:title" content="About — Example &lt;Site&gt;"'), 'Open Graph title renders escaped');

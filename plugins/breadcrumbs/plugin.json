@@ -1,0 +1,9 @@
+{
+  "name": "breadcrumbs",
+  "version": "1.0.0",
+  "description": "Path-based breadcrumb navigation built from content titles",
+  "requires": {
+    "database": false,
+    "auth": false
+  }
+}

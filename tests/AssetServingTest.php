@@ -117,5 +117,25 @@ ok($response->status() === 404, 'plugin manifest cannot be downloaded through as
 $response = $kernel->handle(new Request('GET', '/assets/themes/custom/theme.php', [], [], []));
 ok($response->status() === 404, 'theme PHP source cannot be downloaded through asset route');
 
+// Relative url() references inside served stylesheets must be rewritten into
+// routed URLs, because the browser otherwise resolves them against the route
+// path and they never load. Data URIs, absolute URLs, and root-absolute paths
+// are already usable and must pass through untouched.
+write_fixture(
+    $root . '/themes/custom/assets/css/site.css',
+    '.a{background:url("../img/bg.svg")}'
+    . '.b{background:url( "img/near.png" )}'
+    . '.c{background:url(data:image/svg+xml;base64,AAAA)}'
+    . '.d{background:url(https://cdn.example.com/x.png)}'
+    . '.e{background:url(/already-absolute.png)}'
+);
+$response = $kernel->handle(new Request('GET', '/', ['page' => 'assets/themes/custom/assets/css/site.css'], [], []));
+$css = $response->body();
+ok(str_contains($css, 'url("/?page=assets/themes/custom/assets/img/bg.svg")'), 'css parent-relative url rewrites to routed asset');
+ok(str_contains($css, 'url("/?page=assets/themes/custom/assets/css/img/near.png")'), 'css sibling-relative url rewrites to routed asset');
+ok(str_contains($css, 'url(data:image/svg+xml;base64,AAAA)'), 'css data uri passes through untouched');
+ok(str_contains($css, 'url(https://cdn.example.com/x.png)'), 'css absolute url passes through untouched');
+ok(str_contains($css, 'url(/already-absolute.png)'), 'css root-absolute url passes through untouched');
+
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

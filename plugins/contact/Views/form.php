@@ -1,4 +1,6 @@
 <section class="content-page contact-page">
+<?php // Same breadcrumb insertion point the core page templates use. ?>
+    <?= $breadcrumbs ?? '' ?>
     <h1>Contact</h1>
     <p>Have a question or need help? Send us a message and we will get back to you as soon as we can.</p>
 <?php if (($notice ?? '') !== ''): ?>

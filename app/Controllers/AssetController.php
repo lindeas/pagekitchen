@@ -49,7 +49,7 @@ final class AssetController
             return $this->error(404, 'Plugin asset not found');
         }
         $base = (string)($loaded[$plugin]['path'] ?? '');
-        return $this->serve($base, $assetPath);
+        return $this->serve($base, $assetPath, 'assets/plugins/' . $plugin);
     }
 
     /** Serve `themes/<theme>/<asset path>` after validating the theme directory. */
@@ -60,7 +60,7 @@ final class AssetController
             return $this->error(400, 'Invalid theme asset path');
         }
         [$theme, $assetPath] = $parts;
-        return $this->serve($this->kernel->root() . '/themes/' . $theme, $assetPath);
+        return $this->serve($this->kernel->root() . '/themes/' . $theme, $assetPath, 'assets/themes/' . $theme);
     }
 
     /** Split `<owner>/<asset path>`; the asset path itself may be nested. */
@@ -79,7 +79,12 @@ final class AssetController
         return [$owner, $assetPath];
     }
 
-    private function serve(string $basePath, string $assetPath): Response
+    /**
+     * Serve one validated file. `$routeBase` is the asset's own route prefix
+     * (`assets/themes/<theme>` or `assets/plugins/<plugin>`), needed so CSS
+     * relative URLs can be rewritten into working routed URLs.
+     */
+    private function serve(string $basePath, string $assetPath, string $routeBase = ''): Response
     {
         if (!$this->validAssetPath($assetPath)) {
             return $this->error(400, 'Invalid asset path');
@@ -111,6 +116,16 @@ final class AssetController
             return $this->error(500, 'Asset could not be read');
         }
 
+        // Relative url() references inside CSS break when the stylesheet is
+        // served through the query-mode route, because the browser resolves
+        // them against the route URL rather than the file's real location.
+        // Rewriting them into routed URLs makes `url("../img/x.svg")` work
+        // naturally in both routing modes. Without this, fonts and background
+        // images referenced from extension CSS silently never load.
+        if ($contentType === 'text/css' && $routeBase !== '') {
+            $body = $this->rewriteCssUrls($body, $assetPath, $routeBase);
+        }
+
         // `no-cache` lets browsers store the file but revalidate it on every
         // load, so a deploy or edit is never hidden behind a stale copy. The
         // conditional request then answers with a cheap empty 304.
@@ -127,6 +142,49 @@ final class AssetController
         }
         $headers['Content-Length'] = (string)strlen($body);
         return new Response($body, 200, $headers);
+    }
+
+    /**
+     * Rewrite relative url() references in a stylesheet to routed asset URLs.
+     *
+     * References already usable as-is are left untouched: data: URIs, absolute
+     * URLs, fragment-only references, and root-absolute paths. Everything else
+     * is resolved against the stylesheet's own directory inside the extension
+     * and rebuilt through the kernel so the result matches the routing mode.
+     */
+    private function rewriteCssUrls(string $css, string $assetPath, string $routeBase): string
+    {
+        $assetDir = dirname($assetPath);
+        return (string)preg_replace_callback(
+            '/url\(\s*([\'"]?)([^\'")\s]+)\1\s*\)/',
+            function (array $match) use ($assetDir, $routeBase): string {
+                $target = $match[2];
+                if (preg_match('/^(data:|https?:|\/|#)/i', $target)) {
+                    return $match[0];
+                }
+                // Normalize the relative reference against the stylesheet's
+                // directory, resolving `.` and `..` segments manually.
+                $segments = [];
+                foreach (explode('/', $assetDir . '/' . $target) as $segment) {
+                    if ($segment === '' || $segment === '.') {
+                        continue;
+                    }
+                    if ($segment === '..') {
+                        // A reference escaping the extension root cannot be
+                        // routed; leave it as written rather than inventing one.
+                        if ($segments === []) {
+                            return $match[0];
+                        }
+                        array_pop($segments);
+                        continue;
+                    }
+                    $segments[] = $segment;
+                }
+                $resolved = $routeBase . '/' . implode('/', $segments);
+                return 'url("' . $this->kernel->urlFor($resolved) . '")';
+            },
+            $css
+        );
     }
 
     /**

@@ -82,6 +82,10 @@ final class Kernel
         }
         $styles = Hooks::apply('assets.styles', $themeStyles, ['kernel' => $this, 'request' => $request]);
         $scripts = Hooks::apply('assets.scripts', $themeScripts, ['kernel' => $this, 'request' => $request]);
+        // Breadcrumb HTML is fully owned by whichever extension provides it;
+        // core only offers the insertion point. Empty string renders nothing.
+        $breadcrumbs = Hooks::apply('layout.breadcrumbs', '', ['kernel' => $this, 'request' => $request]);
+        $this->view->share('breadcrumbs', is_string($breadcrumbs) ? $breadcrumbs : '');
         $this->view->share('site', $this->site);
         $this->view->share('navigation', $navigation);
         $this->view->share('footer_navigation', $footerNavigation);
