@@ -12,8 +12,8 @@ No other configuration exists. The trail is derived entirely from the request pa
 
 ## Behavior
 
-- The trail follows the URL hierarchy: `/services/installation` becomes Home › Jitsi Meet services › Jitsi Meet installation (titles depend on content).
-- Crumb titles come from each content item's `title` frontmatter. A segment without a content item falls back to a humanized slug (`scaling-high-availability` becomes "Scaling high availability").
+- The trail follows the URL hierarchy: `/blog/getting-started` becomes Home › Blog › Getting started (titles depend on content).
+- Crumb titles come from each content item's `title` frontmatter. A segment without a content item falls back to a humanized slug (`getting-started` becomes "Getting started").
 - The current page is rendered as text with `aria-current="page"`, never as a link. Intermediate crumbs link through the active routing mode, so they stay correct when pretty URLs are enabled or the site lives in a subdirectory.
 - Every rendered page gets a trail, including top-level pages and plugin routes: a contact page shows "Home › Contact" even though no content item exists for it. Only the homepage renders no trail, since it is the root of the hierarchy.
 
