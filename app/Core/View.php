@@ -79,6 +79,14 @@ final class View
             $this->appRoot . '/themes/' . $this->theme . '/views/' . $template . '.php',
             $this->appRoot . '/app/Views/' . $template . '.php',
         ];
+        // Content-selected templates may live only in a product theme. When
+        // the active theme does not provide one and core does not either, the
+        // page degrades to the standard template instead of taking the site
+        // down — a theme switch must never fatal a published page.
+        if (str_starts_with($template, 'pages/') && $template !== 'pages/page') {
+            $paths[] = $this->appRoot . '/themes/' . $this->theme . '/views/pages/page.php';
+            $paths[] = $this->appRoot . '/app/Views/pages/page.php';
+        }
         $data = array_merge($this->shared, $data);
         foreach ($paths as $path) {
             if (is_file($path)) {

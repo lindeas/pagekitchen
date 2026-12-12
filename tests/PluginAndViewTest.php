@@ -99,6 +99,26 @@ file_put_contents($base . '/views-root/themes/custom/views/plugins/example/panel
 ok($view->renderPlugin('example', 'panel') === 'theme plugin override', 'theme can override plugin view');
 ok($view->renderPlugin('example', 'fallback') === 'plugin fallback', 'plugin view remains fallback');
 
+// A content-selected template that exists in no theme and no core view
+// degrades to the standard page template instead of throwing.
+mkdir($base . '/views-root/app/Views/pages', 0777, true);
+file_put_contents($base . '/views-root/app/Views/pages/page.php', 'standard page');
+ok($view->renderPartial('pages/home') === 'standard page', 'missing page template degrades to standard page');
+
+// A theme-provided custom template still wins over the fallback.
+mkdir($base . '/views-root/themes/custom/views/pages', 0777, true);
+file_put_contents($base . '/views-root/themes/custom/views/pages/home.php', 'theme home');
+ok($view->renderPartial('pages/home') === 'theme home', 'theme page template wins over degradation');
+
+// Non-page templates keep the strict behavior.
+$strictFailure = false;
+try {
+    $view->renderPartial('layouts/missing');
+} catch (RuntimeException) {
+    $strictFailure = true;
+}
+ok($strictFailure, 'non-page templates still throw when missing');
+
 $invalidTheme = false;
 try {
     new View($base . '/views-root', '../custom');
