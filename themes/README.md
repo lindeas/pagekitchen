@@ -54,3 +54,12 @@ A theme layout links to them through the shared `url_for` helper so query mode a
 ```
 
 The route validates the path and only exposes known browser asset types; it cannot download PHP templates or other source files. Do not copy theme assets into `public_html`.
+
+## Branding
+
+Branding belongs to the theme. When `site.favicon` and `site.logo_icon` are empty in configuration — the default — the layout uses the active theme's conventional files:
+
+- `assets/favicon.svg` (or `.png`, `.ico`, `.jpg`) — the browser favicon
+- `assets/logo.svg` (or `.png`, `.ico`, `.jpg`) — the brand icon in the header
+
+A theme with only a logo needs no favicon file: the favicon falls back to the logo. Explicit configuration values still win over theme conventions, so a deployment may override without editing the theme.

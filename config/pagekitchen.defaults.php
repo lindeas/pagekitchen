@@ -13,10 +13,12 @@ return [
         'slogan' => 'A lightweight PHP web foundation',
         'base_url' => 'http://localhost:8000',
         'language' => 'en',
-        // `favicon` and `logo_icon` are paths below the application base path, not full URLs.
-        'favicon' => 'assets/favicon.svg',
-        // Icon-only brand mark shown next to the site name. Empty string omits it.
-        'logo_icon' => 'assets/icon.svg',
+        // Branding belongs to the active theme: empty strings use the theme's
+        // conventional assets/favicon.* and assets/logo.* files (the favicon
+        // falls back to the logo). Set explicit paths only to override the theme.
+        'favicon' => '',
+        // Icon-only brand mark shown next to the site name. Empty string uses the theme.
+        'logo_icon' => '',
         // Optional Open Graph image. Accepts an absolute URL or app-relative path.
         'image' => '',
         // Plain-text footer line. The credit may also carry a safe external URL.

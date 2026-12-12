@@ -66,8 +66,22 @@ final class Kernel
         $footerCopyright = Hooks::apply('footer.copyright', is_array($footerCopyrightConfig) ? $footerCopyrightConfig : [], ['kernel' => $this, 'request' => $request]);
         $socialLinksConfig = $this->config->get('social_links', []);
         $socialLinks = Hooks::apply('social.links', is_array($socialLinksConfig) ? $socialLinksConfig : [], ['kernel' => $this, 'request' => $request]);
-        $styles = Hooks::apply('assets.styles', [], ['kernel' => $this, 'request' => $request]);
-        $scripts = Hooks::apply('assets.scripts', [], ['kernel' => $this, 'request' => $request]);
+        // A theme's conventional assets load automatically: assets/css/theme.css
+        // and assets/js/theme.js are picked up when present, so most themes
+        // need no layout override and no hook just to load their own files.
+        $themeName = (string)$this->config->get('theme', 'base');
+        $themeStyles = [];
+        $themeScripts = [];
+        if (preg_match('/^[a-z0-9][a-z0-9-]*$/', $themeName)) {
+            if (is_file($this->root . "/themes/$themeName/assets/css/theme.css")) {
+                $themeStyles[] = "assets/themes/$themeName/assets/css/theme.css";
+            }
+            if (is_file($this->root . "/themes/$themeName/assets/js/theme.js")) {
+                $themeScripts[] = "assets/themes/$themeName/assets/js/theme.js";
+            }
+        }
+        $styles = Hooks::apply('assets.styles', $themeStyles, ['kernel' => $this, 'request' => $request]);
+        $scripts = Hooks::apply('assets.scripts', $themeScripts, ['kernel' => $this, 'request' => $request]);
         $this->view->share('site', $this->site);
         $this->view->share('navigation', $navigation);
         $this->view->share('footer_navigation', $footerNavigation);

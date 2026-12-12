@@ -42,6 +42,32 @@ $currentPath = trim((string)($current_path ?? ''), '/');
 $basePathEscaped = htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8');
 $favicon = trim((string)($site['favicon'] ?? ''), '/');
 $logoIcon = trim((string)($site['logo_icon'] ?? ''), '/');
+// Branding belongs to the active theme: when config leaves these empty,
+// conventional files inside the theme are used. A theme with only a logo
+// needs no favicon file — the favicon falls back to the logo. Explicit
+// config values always win over theme conventions.
+$themeName = (string)($theme ?? '');
+$appRootPath = (string)($app_root ?? '');
+if ($themeName !== '' && $appRootPath !== '' && ($favicon === '' || $logoIcon === '')) {
+    $themeAsset = static function (string $stem) use ($themeName, $appRootPath): string {
+        foreach (['svg', 'png', 'ico', 'jpg'] as $ext) {
+            $file = "themes/$themeName/assets/$stem.$ext";
+            if (is_file("$appRootPath/$file")) {
+                return "assets/$file";
+            }
+        }
+        return '';
+    };
+    if ($logoIcon === '') {
+        $logoIcon = $themeAsset('logo');
+    }
+    if ($favicon === '') {
+        $favicon = $themeAsset('favicon');
+        if ($favicon === '') {
+            $favicon = $logoIcon;
+        }
+    }
+}
 // Theme and plugin asset paths must go through the asset route; plain public
 // files resolve directly below the base path. Same rule as social icons.
 $extensionAssetUrl = static function (string $path) use ($url_for, $basePath): string {
@@ -54,7 +80,12 @@ $extensionAssetUrl = static function (string $path) use ($url_for, $basePath): s
 };
 $faviconUrl = $extensionAssetUrl($favicon);
 $logoIconUrl = $extensionAssetUrl($logoIcon);
-$faviconType = str_ends_with($favicon, '.png') ? 'image/png' : 'image/svg+xml';
+$faviconType = match (pathinfo($favicon, PATHINFO_EXTENSION)) {
+    'png' => 'image/png',
+    'ico' => 'image/x-icon',
+    'jpg', 'jpeg' => 'image/jpeg',
+    default => 'image/svg+xml',
+};
 $siteImage = trim((string)($meta['image'] ?? $site['image'] ?? ''));
 $ogImage = '';
 if ($siteImage !== '') {

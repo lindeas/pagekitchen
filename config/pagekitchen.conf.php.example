@@ -7,9 +7,11 @@ return [
         'slogan' => 'A lightweight PHP web foundation',
         'base_url' => 'https://example.com',
         'language' => 'en',
-        // Paths below the application base path. Set either to an empty string to omit it.
-        'favicon' => 'assets/favicon.svg',
-        'logo_icon' => 'assets/icon.svg',
+        // Branding is theme-owned: leave empty to use the active theme's
+        // assets/favicon.* and assets/logo.* files. Set explicit paths below
+        // the application base path only to override the theme.
+        'favicon' => '',
+        'logo_icon' => '',
         // Optional Open Graph image. Accepts an absolute URL or app-relative path.
         'image' => '',
         // Plain-text footer line. The credit may also carry a safe external URL.

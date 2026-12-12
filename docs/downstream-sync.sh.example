@@ -1,29 +1,33 @@
 #!/usr/bin/env bash
-# <deployment>-sync.sh — merge PageKitchen core updates into a downstream repo.
+# Merge PageKitchen core updates into a downstream repository.
 #
-# Copy this file to the downstream repository root, rename it after the
-# deployment (e.g. mysite-sync.sh), make it executable (chmod +x), and
-# adjust OWNED_PATHS to the product's directories.
+# Install: copy this file to the downstream repository root, rename it after
+# the deployment (e.g. mysite-sync.sh), make it executable (chmod +x). No
+# edits inside are needed — everything is derived from the file name.
 #
-# Fetches `upstream`, merges it into the current branch, auto-resolves the
-# predictable downstream conflicts, runs the test suite, and pushes origin.
-# The live site then just runs `git pull` from origin.
+# What it does: fetches the upstream source, merges it into the current
+# branch, auto-resolves the predictable downstream conflicts, runs the test
+# suite, and pushes origin. The live site then just runs `git pull`.
 #
 # Usage:
-#   ./<deployment>-sync.sh            merge, test, push
-#   ./<deployment>-sync.sh --no-push  merge and test only
-#   ./<deployment>-sync.sh --stash    auto-stash uncommitted changes first
-#
-# See docs/<deployment>-sync.md for the manual procedure and rationale.
+#   no arguments   merge, test, push
+#   --no-push      merge and test only
+#   --stash        auto-stash uncommitted changes first
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-UPSTREAM_REMOTE=upstream
-UPSTREAM_BRANCH=main
+# The deployment name is the file name without the -sync.sh suffix. Product
+# plugins are prefixed with it by convention (mysite-sync.sh → plugins/mysite-*).
+PRODUCT="$(basename "$0" -sync.sh)"
+
+# Merge source: a git remote name OR a path to a local PageKitchen checkout.
+# Override with PK_SYNC_SOURCE / PK_SYNC_BRANCH in the environment —
+# the companion sync-local script is a thin wrapper that does exactly that.
+UPSTREAM_REMOTE="${PK_SYNC_SOURCE:-upstream}"
+UPSTREAM_BRANCH="${PK_SYNC_BRANCH:-main}"
 # Paths the downstream repo owns; conflicts here resolve to its version.
-# Adjust for the product: its themes, plugins, docs, and other owned paths.
-OWNED_PATHS='^content/|^config/redirects\.php|^docs/|^themes/|^plugins/<product>-'
+OWNED_PATHS="^content/|^config/redirects\.php|^docs/|^themes/|^plugins/${PRODUCT}-"
 PUSH=1
 STASH=0
 
@@ -39,8 +43,10 @@ done
 SELF="$(basename "$0" .sh)"
 die() { echo "$SELF: $*" >&2; exit 1; }
 
-git remote get-url "$UPSTREAM_REMOTE" >/dev/null 2>&1 \
-    || die "no '$UPSTREAM_REMOTE' remote. Add it: git remote add upstream <pagekitchen-repo-url>"
+# The source must be a configured remote or an existing local repository path.
+if ! git remote get-url "$UPSTREAM_REMOTE" >/dev/null 2>&1 && [ ! -d "$UPSTREAM_REMOTE" ]; then
+    die "source '$UPSTREAM_REMOTE' is neither a remote nor a local path."
+fi
 
 # --- 1. Working tree must be clean (or explicitly stashed) ---------------
 STASHED=0
@@ -62,22 +68,24 @@ restore_stash() {
 }
 
 # --- 2. Fetch and preview --------------------------------------------------
-git fetch "$UPSTREAM_REMOTE" || die "fetch from $UPSTREAM_REMOTE failed"
+# FETCH_HEAD works for remotes and local paths alike, so the rest of the
+# script never cares which kind of source it is merging.
+git fetch "$UPSTREAM_REMOTE" "$UPSTREAM_BRANCH" || die "fetch from $UPSTREAM_REMOTE failed"
 
-INCOMING=$(git rev-list --count "HEAD..$UPSTREAM_REMOTE/$UPSTREAM_BRANCH")
+INCOMING=$(git rev-list --count "HEAD..FETCH_HEAD")
 if [ "$INCOMING" -eq 0 ]; then
-    echo "Already up to date with $UPSTREAM_REMOTE/$UPSTREAM_BRANCH."
+    echo "Already up to date with $UPSTREAM_REMOTE $UPSTREAM_BRANCH."
     restore_stash
     exit 0
 fi
 
 echo "Incoming upstream commits:"
-git log --oneline "HEAD..$UPSTREAM_REMOTE/$UPSTREAM_BRANCH" | sed 's/^/  /'
+git log --oneline "HEAD..FETCH_HEAD" | sed 's/^/  /'
 
 # --- 3. Merge, auto-resolving downstream-owned conflicts -------------------
 AUTO=""
 MANUAL=""
-if ! git merge --no-edit "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"; then
+if ! git merge --no-edit FETCH_HEAD; then
     while IFS= read -r line; do
         code="${line:0:2}"
         file="${line:3}"

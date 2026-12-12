@@ -23,11 +23,26 @@ git push -u origin main
 
 ## Routine upgrade
 
-`docs/downstream-sync.sh.example` is a ready-made script for these steps:
-copy it to the downstream repo root as `<deployment>-sync.sh`, adjust
-`OWNED_PATHS`, and it runs the clean-tree check, fetch, merge, conflict
-auto-resolution, tests, and push. The manual steps below remain for when
-the script cannot finish safely.
+Three example scripts cover the combinations of source and git involvement.
+Copy each to the downstream repo root and rename it by replacing `downstream`
+in the file name with the deployment name (and dropping `.example`). No edits
+inside are needed — everything is derived from the file name.
+
+| Example script                       | What it does                         |
+|--------------------------------------|--------------------------------------|
+| `downstream-sync.sh.example`         | merge from the server, test, push    |
+| `downstream-sync-local.sh.example`   | merge from a local checkout, no push |
+| `downstream-overlay-core.sh.example` | copy core files for preview, no git  |
+
+The sync script runs the clean-tree check, fetch, merge, conflict
+auto-resolution, tests, and push. The sync-local script is a thin wrapper
+that sources the merge from a sibling PageKitchen checkout (`PK_PATH`
+overrides) and never pushes; it needs the changes committed upstream because
+git fetch only sees commits. The overlay script rsyncs upstream-owned files
+over the working tree with no git operations at all — even uncommitted
+upstream edits go live in the preview, and the overlaid files must never be
+committed downstream. The manual steps below remain for when the scripts
+cannot finish safely.
 
 Run upgrades in a development checkout, never on the live site:
 

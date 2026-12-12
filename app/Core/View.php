@@ -21,6 +21,10 @@ final class View
         if (!preg_match('/^[a-z0-9][a-z0-9-]*$/', $theme)) {
             throw new \InvalidArgumentException('Invalid theme name');
         }
+        // Templates may need the theme name and filesystem root for
+        // theme-owned assets such as conventional branding files.
+        $this->share('theme', $theme);
+        $this->share('app_root', $appRoot);
     }
 
     public function share(string $key, mixed $value): void

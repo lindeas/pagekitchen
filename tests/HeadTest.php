@@ -155,7 +155,9 @@ $noIconHtml = $view->renderPartial('layouts/base', [
     'title' => 'No icon',
     'site' => ['name' => 'No Icon Site', 'logo_icon' => ''],
 ]);
-ok(!str_contains($noIconHtml, 'brand-icon'), 'empty logo_icon omits the brand image');
+// Empty logo_icon no longer means "omit" — it means the theme decides. The
+// base theme ships assets/logo.svg, so the brand image still renders.
+ok(str_contains($noIconHtml, 'brand-icon'), 'empty logo_icon falls back to the theme logo');
 
 $textLicenseHtml = $view->renderPartial('layouts/base', [
     'content' => '<main>Text license</main>',
@@ -199,6 +201,38 @@ $unsafeFooterHtml = $view->renderPartial('layouts/base', [
     'site' => ['name' => 'Unsafe Footer', 'footer_text' => 'Powered by Fixture.', 'footer_credit' => 'Unsafe', 'footer_credit_url' => 'javascript:alert(1)'],
 ]);
 ok(!str_contains($unsafeFooterHtml, 'javascript:alert'), 'unsafe footer credit URL is not emitted');
+
+// Theme-convention branding: with empty config keys, the active theme's own
+// assets/logo.* and assets/favicon.* files are used; the favicon falls back
+// to the logo. The fixture root only needs the layout and the theme files.
+$fixture = sys_get_temp_dir() . '/pk-branding-' . getmypid();
+mkdir($fixture . '/app/Views/layouts', 0777, true);
+mkdir($fixture . '/themes/brandable/assets', 0777, true);
+copy(dirname(__DIR__) . '/app/Views/layouts/base.php', $fixture . '/app/Views/layouts/base.php');
+file_put_contents($fixture . '/themes/brandable/assets/logo.png', 'png');
+file_put_contents($fixture . '/themes/brandable/assets/favicon.svg', '<svg/>');
+
+$brandView = new View($fixture, 'brandable');
+$brandView->share('site', ['name' => 'Brandable', 'base_url' => 'https://example.test']);
+$brandView->share('base_path', '');
+$brandView->share('current_path', '');
+$brandView->share('url_for', fn(string $path = ''): string => '/?page=' . $path);
+$brandHtml = $brandView->renderPartial('layouts/base', ['content' => 'x', 'title' => 'T']);
+
+ok(str_contains($brandHtml, '<img class="brand-icon" src="/?page=assets/themes/brandable/assets/logo.png"'), 'theme logo convention is used when config is empty');
+ok(str_contains($brandHtml, '<link rel="icon" href="/?page=assets/themes/brandable/assets/favicon.svg"'), 'theme favicon convention is used when config is empty');
+
+// Without a favicon file the favicon falls back to the theme logo.
+unlink($fixture . '/themes/brandable/assets/favicon.svg');
+$noFaviconHtml = $brandView->renderPartial('layouts/base', ['content' => 'x', 'title' => 'T']);
+ok(str_contains($noFaviconHtml, '<link rel="icon" href="/?page=assets/themes/brandable/assets/logo.png"'), 'favicon falls back to the theme logo');
+ok(str_contains($noFaviconHtml, 'type="image/png"'), 'png favicon type renders');
+
+// Explicit config values still win over theme conventions.
+$brandView->share('site', ['name' => 'Brandable', 'favicon' => 'assets/site.svg', 'logo_icon' => 'assets/site-icon.svg']);
+$configHtml = $brandView->renderPartial('layouts/base', ['content' => 'x', 'title' => 'T']);
+ok(str_contains($configHtml, '<link rel="icon" href="/assets/site.svg"'), 'configured favicon wins over theme convention');
+ok(str_contains($configHtml, '<img class="brand-icon" src="/assets/site-icon.svg"'), 'configured logo wins over theme convention');
 
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

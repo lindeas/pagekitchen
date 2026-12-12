@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Merge PageKitchen into the downstream repository WITHOUT any network or
+# pushes, using a local PageKitchen checkout as the source.
+#
+# Install: copy this file to the downstream repository root next to the main
+# sync script and rename it to match — if the main script is mysite-sync.sh,
+# this one becomes mysite-sync-local.sh. No edits inside are needed: the main
+# script it delegates to is derived from its own file name.
+#
+# Use this when committed PageKitchen changes are not pushed yet and you want
+# to review them in the local preview first: nothing contacts any server and
+# nothing is pushed. The merge is a real git merge with real history — when
+# the upstream commits are later pushed and the main sync script runs, it
+# finds them already merged and does nothing.
+#
+# Requirements: the changes must be COMMITTED in the PageKitchen checkout —
+# git fetch can only see commits, never a dirty working tree. To preview
+# uncommitted PageKitchen edits, use the companion overlay-core script instead.
+#
+# Usage:
+#   no arguments   merge from ../pagekitchen, test, no push
+#   --stash        auto-stash uncommitted changes first
+#   PK_PATH=/path/to/pagekitchen overrides the checkout location
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# Path to the local upstream checkout. Defaults to a sibling directory;
+# override with PK_PATH when the checkout lives elsewhere.
+PK_PATH="${PK_PATH:-../pagekitchen}"
+[ -d "$PK_PATH/.git" ] || { echo "$(basename "$0"): no git repo at $PK_PATH" >&2; exit 1; }
+
+# The main sync script reads these overrides: the source becomes the local
+# path instead of the `upstream` remote. git resolves the relative path after
+# the main script cd's here, so pass an absolute path to be safe.
+export PK_SYNC_SOURCE="$(cd "$PK_PATH" && pwd)"
+
+# The main script is this script's name without the `-local` part.
+MAIN="$(basename "$0" -local.sh)"
+
+# A local review merge is never pushed — the whole point is inspecting first.
+exec "./${MAIN}.sh" --no-push "$@"

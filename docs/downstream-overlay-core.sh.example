@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Copy PageKitchen core files into the downstream working tree WITHOUT
+# touching downstream git at all: no fetch, no merge, no commit, no staging.
+#
+# Install: copy this file to the downstream repository root, rename it after
+# the deployment (e.g. mysite-overlay-core.sh), make it executable. No edits
+# inside are needed.
+#
+# Use this for fast preview iteration: edit the engine in the PageKitchen
+# checkout (even uncommitted), run this script, reload the local preview —
+# the site immediately runs the new core code. No commits needed anywhere.
+#
+# What it copies — exactly the upstream-owned paths from the ownership table
+# in docs/downstream-development.md, never product-owned ones:
+#   app/ scripts/ tests/            upstream-owned, mirrored with deletion
+#   plugins/<name> themes/<name>    each extension present upstream, same treatment
+#   public_html/                    upstream owns it; product assets must not
+#                                   live there per the ownership rules
+# Skipped on purpose: content/ and config/ are product-owned; docs/ and root
+# files do not affect the running preview.
+#
+# WARNING — the copied files show as modifications in `git status` afterwards.
+# That is expected: they are the upstream versions sitting in the working tree.
+# Do NOT commit them as a downstream change. Once the real merge happens the
+# content is identical to what the merge brings, so the dirty state simply
+# matches the merged HEAD. To get a clean tree back before that:
+# `git checkout -- app scripts tests public_html plugins themes` discards the
+# overlay (product files in product themes/plugins are never touched either way).
+#
+# Usage:
+#   no arguments   copy from ../pagekitchen
+#   PK_PATH=/path/to/pagekitchen overrides the checkout location
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+SELF="$(basename "$0")"
+PK_PATH="${PK_PATH:-../pagekitchen}"
+[ -d "$PK_PATH/app" ] || { echo "$SELF: $PK_PATH does not look like a PageKitchen checkout" >&2; exit 1; }
+command -v rsync >/dev/null || { echo "$SELF: rsync is required" >&2; exit 1; }
+
+# Mirror one upstream-owned directory with deletion, so files removed upstream
+# disappear here too instead of lingering as stale copies. Trailing slashes on
+# both ends are load-bearing: without them rsync nests the source inside the
+# target instead of mirroring it.
+mirror() {
+    local rel="$1"
+    [ -d "$PK_PATH/$rel" ] || return 0
+    mkdir -p "$rel"
+    rsync -a --delete "$PK_PATH/$rel/" "$rel/"
+    echo "  $rel"
+}
+
+echo "Overlaying core files from $PK_PATH:"
+
+# Wholly upstream-owned directories.
+mirror app
+mirror scripts
+mirror tests
+mirror public_html
+
+# Mixed-ownership directories: mirror each extension that EXISTS upstream.
+# Product extensions never exist in the upstream checkout, so they are never
+# touched — no exclusion list needed.
+for dir in "$PK_PATH"/plugins/*/; do
+    [ -d "$dir" ] || continue
+    mirror "plugins/$(basename "$dir")"
+done
+for dir in "$PK_PATH"/themes/*/; do
+    [ -d "$dir" ] || continue
+    mirror "themes/$(basename "$dir")"
+done
+# Extension READMEs are part of the upstream contract.
+for f in plugins/README.md themes/README.md; do
+    [ -f "$PK_PATH/$f" ] && cp "$PK_PATH/$f" "$f" && echo "  $f"
+done
+
+cat <<'EOF'
+
+Overlay done — the preview now runs the upstream working-tree code.
+Reminder: these files are dirty in git but are NOT a downstream change.
+Do not commit them; run the sync-local script for a real merge instead.
+EOF
