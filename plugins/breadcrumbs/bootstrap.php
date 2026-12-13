@@ -15,7 +15,7 @@
  */
 
 // The default stylesheet is small and theme-neutral: colors inherit and
-// emphasis is expressed through opacity, so it sits correctly on any theme.
+// emphasis comes from structure and weight, so it sits correctly on any theme.
 pk_register_filter('assets.styles', static function (array $styles): array {
     $styles[] = pk_plugin_asset_path('breadcrumbs', 'assets/breadcrumbs.css');
     return $styles;

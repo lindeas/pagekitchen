@@ -7,7 +7,7 @@ Plugins are optional and are never required for a static website.
 The canonical statements live in `docs/architecture.md` under "Design principles". What they mean for plugin authors in practice:
 
 - **A feature must be reachable out of the box.** Advertise plugin pages where visitors expect them, but never duplicate entries the owner already configured, and never claim owner-curated space such as the footer unless the plugin's pages would otherwise be unreachable.
-- **A feature must look complete out of the box.** Ship a neutral default stylesheet through `assets.styles`; themes enhance it, they are never a required implementation step. Keep defaults theme-neutral: colors `inherit`, emphasis through `opacity`.
+- **A feature must look complete out of the box.** Ship a neutral default stylesheet through `assets.styles`; themes enhance it, they are never a required implementation step. Keep defaults theme-neutral: colors `inherit`, emphasis through structure and weight — never muting a theme does not know to reset.
 - **Behavior differences belong in the plugin's config section.** Plugin configuration lives in the main config file under a section named after the plugin, with defaults that work when the keys are absent.
 
 ## Manifest
