@@ -8,10 +8,15 @@
  * override or extend these rules when their design wants stronger branding.
  */
 
+/* Spacing follows one model with no overlapping systems: the container gap
+ * alone separates items, and the chevron carries only a trailing margin that
+ * detaches it from its own crumb. No margin ever points at the previous
+ * crumb — a theme adjusting either knob never fights a hidden margin. */
 .breadcrumbs ol {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
+    gap: .3rem .5rem;
     margin: 0 0 1.25rem;
     padding: 0;
     list-style: none;
@@ -27,7 +32,7 @@
  * screen readers never announce it. */
 .breadcrumbs li + li::before {
     content: "›";
-    margin: 0 .45rem;
+    margin-right: .5rem;
     font-weight: 600;
 }
 
