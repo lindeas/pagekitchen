@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\Config;
 use PageKitchen\Core\PluginManager;
@@ -34,6 +35,7 @@ function ok(bool $condition, string $name): void
 }
 
 $base = sys_get_temp_dir() . '/pk-plugin-view-test-' . getmypid();
+pk_test_register_cleanup($base);
 $plugins = $base . '/plugins';
 mkdir($plugins . '/plain', 0777, true);
 mkdir($plugins . '/needs-db', 0777, true);

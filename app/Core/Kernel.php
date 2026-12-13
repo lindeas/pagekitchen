@@ -59,11 +59,24 @@ final class Kernel
         $filteredSite = Hooks::apply('site.metadata', $this->config->get('site'), ['kernel' => $this, 'request' => $request]);
         $this->site = is_array($filteredSite) ? $filteredSite : (array)$this->config->get('site', []);
         $navigation = Hooks::apply('navigation.items', $this->config->get('navigation', []), ['kernel' => $this, 'request' => $request]);
-        $footerNavigation = Hooks::apply('footer.navigation', $this->config->get('footer_navigation', []), ['kernel' => $this, 'request' => $request]);
-        $footerLicenseConfig = $this->config->get('footer_license', []);
-        $footerLicense = Hooks::apply('footer.license', is_array($footerLicenseConfig) ? $footerLicenseConfig : [], ['kernel' => $this, 'request' => $request]);
-        $footerCopyrightConfig = $this->config->get('footer_copyright', []);
-        $footerCopyright = Hooks::apply('footer.copyright', is_array($footerCopyrightConfig) ? $footerCopyrightConfig : [], ['kernel' => $this, 'request' => $request]);
+        // All footer presentation lives in one `footer` config section whose
+        // keys mirror the hook names: navigation, license, copyright, and the
+        // powered-by meta line. Plugins adjust each through the matching
+        // footer.* filter.
+        $footerConfig = $this->config->get('footer', []);
+        $footerConfig = is_array($footerConfig) ? $footerConfig : [];
+        $footerNavigationConfig = is_array($footerConfig['navigation'] ?? null) ? $footerConfig['navigation'] : [];
+        $footerNavigation = Hooks::apply('footer.navigation', $footerNavigationConfig, ['kernel' => $this, 'request' => $request]);
+        $footerLicenseConfig = is_array($footerConfig['license'] ?? null) ? $footerConfig['license'] : [];
+        $footerLicense = Hooks::apply('footer.license', $footerLicenseConfig, ['kernel' => $this, 'request' => $request]);
+        $footerCopyrightConfig = is_array($footerConfig['copyright'] ?? null) ? $footerConfig['copyright'] : [];
+        $footerCopyright = Hooks::apply('footer.copyright', $footerCopyrightConfig, ['kernel' => $this, 'request' => $request]);
+        $footerMeta = [
+            'text' => $footerConfig['text'] ?? '',
+            'credit' => $footerConfig['credit'] ?? '',
+            'credit_url' => $footerConfig['credit_url'] ?? '',
+        ];
+        $footerMeta = Hooks::apply('footer.meta', $footerMeta, ['kernel' => $this, 'request' => $request]);
         $socialLinksConfig = $this->config->get('social_links', []);
         $socialLinks = Hooks::apply('social.links', is_array($socialLinksConfig) ? $socialLinksConfig : [], ['kernel' => $this, 'request' => $request]);
         // A theme's conventional assets load automatically: assets/css/theme.css
@@ -80,8 +93,15 @@ final class Kernel
                 $themeScripts[] = "assets/themes/$themeName/assets/js/theme.js";
             }
         }
-        $styles = Hooks::apply('assets.styles', $themeStyles, ['kernel' => $this, 'request' => $request]);
-        $scripts = Hooks::apply('assets.scripts', $themeScripts, ['kernel' => $this, 'request' => $request]);
+        // Plugin assets load before theme assets so the theme is always the
+        // final cascade layer: plugin-shipped defaults must lose to theme
+        // enhancements at equal specificity, and plugin scripts must be
+        // available to theme code. The filters therefore receive empty lists;
+        // theme entries are appended after filtering.
+        $pluginStyles = Hooks::apply('assets.styles', [], ['kernel' => $this, 'request' => $request]);
+        $styles = array_merge(is_array($pluginStyles) ? $pluginStyles : [], $themeStyles);
+        $pluginScripts = Hooks::apply('assets.scripts', [], ['kernel' => $this, 'request' => $request]);
+        $scripts = array_merge(is_array($pluginScripts) ? $pluginScripts : [], $themeScripts);
         // Breadcrumb HTML is fully owned by whichever extension provides it;
         // core only offers the insertion point. Empty string renders nothing.
         $breadcrumbs = Hooks::apply('layout.breadcrumbs', '', ['kernel' => $this, 'request' => $request]);
@@ -91,6 +111,7 @@ final class Kernel
         $this->view->share('footer_navigation', $footerNavigation);
         $this->view->share('footer_license', $footerLicense);
         $this->view->share('footer_copyright', $footerCopyright);
+        $this->view->share('footer_meta', is_array($footerMeta) ? $footerMeta : []);
         $this->view->share('social_links', $socialLinks);
         $this->view->share('url_for', fn(string $path = ''): string => $this->urlFor($path));
         $this->view->share('extension_styles', $this->assetUrls(is_array($styles) ? $styles : []));

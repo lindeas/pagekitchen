@@ -13,12 +13,28 @@ $footerLicenseConfig = is_array($footer_license ?? null) ? [$footer_license] : [
 $socialLinksConfig = is_array($social_links ?? null) ? $social_links : [];
 $siteName = (string)($site['name'] ?? 'PageKitchen');
 $siteSlogan = (string)($site['slogan'] ?? '');
-$footerText = trim((string)($site['footer_text'] ?? 'Powered by PageKitchen.'));
-$footerCredit = trim((string)($site['footer_credit'] ?? ''));
-$footerCreditUrl = trim((string)($site['footer_credit_url'] ?? ''));
+// No hidden credit default: the powered-by line is opt-in through the
+// config. The example config ships it as a visible, removable suggestion.
+$footerMeta = is_array($footer_meta ?? null) ? $footer_meta : [];
+$footerText = trim((string)($footerMeta['text'] ?? ''));
+$footerCredit = trim((string)($footerMeta['credit'] ?? ''));
+$footerCreditUrl = trim((string)($footerMeta['credit_url'] ?? ''));
 if (!preg_match('#^https?://#i', $footerCreditUrl)) {
     $footerCreditUrl = '';
 }
+// Text and credit form one continuous phrase ("Powered by PageKitchen"),
+// built here from escaped parts so the template can emit it directly.
+$footerCreditHtml = '';
+if ($footerCredit !== '' && $footerCreditUrl !== '') {
+    $footerCreditHtml = '<a href="' . htmlspecialchars($footerCreditUrl, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') . '</a>';
+} elseif ($footerCredit !== '') {
+    $footerCreditHtml = htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8');
+}
+$poweredParts = array_filter([
+    htmlspecialchars($footerText, ENT_QUOTES, 'UTF-8'),
+    $footerCreditHtml,
+], fn(string $part): bool => $part !== '');
+$footerPoweredHtml = implode(' ', $poweredParts);
 $seoTitle = trim((string)($meta['seo_title'] ?? ''));
 if ($seoTitle === '' && ($meta['slug'] ?? '') === 'home') {
     // The homepage title is normally the site name, not the content title.
@@ -326,16 +342,9 @@ foreach ($socialLinksConfig as $item) {
 <?php endif; ?>
             </li>
 <?php endif; ?>
-<?php if ($footerText !== '' || $footerCredit !== ''): ?>
+<?php if ($footerPoweredHtml !== ''): ?>
             <li class="footer-meta-group">
-<?php if ($footerText !== ''): ?>
-                <span><?= htmlspecialchars($footerText, ENT_QUOTES, 'UTF-8') ?></span>
-<?php endif; ?>
-<?php if ($footerCredit !== '' && $footerCreditUrl !== ''): ?>
-                <a href="<?= htmlspecialchars($footerCreditUrl, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') ?></a>
-<?php elseif ($footerCredit !== ''): ?>
-                <span><?= htmlspecialchars($footerCredit, ENT_QUOTES, 'UTF-8') ?></span>
-<?php endif; ?>
+                <span class="footer-powered"><?= $footerPoweredHtml ?></span>
             </li>
 <?php endif; ?>
         </ul>

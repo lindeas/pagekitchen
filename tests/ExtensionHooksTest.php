@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Request;
@@ -40,6 +41,7 @@ function write_fixture(string $path, string $content): void
 }
 
 $root = sys_get_temp_dir() . '/pk-extension-hooks-' . getmypid();
+pk_test_register_cleanup($root);
 write_fixture($root . '/config/pagekitchen.defaults.php', <<<'PHP'
 <?php
 return [
@@ -50,9 +52,11 @@ return [
     'auth' => ['enabled' => false],
     'plugins' => ['enabled' => ['example']],
     'navigation' => [['label' => 'Home', 'path' => '']],
-    'footer_navigation' => [['label' => 'Docs', 'path' => 'docs']],
-    'footer_license' => ['label' => 'Config license', 'path' => 'license'],
-    'footer_copyright' => ['owner' => 'Config Owner', 'from' => 2020],
+    'footer' => [
+        'navigation' => [['label' => 'Docs', 'path' => 'docs']],
+        'license' => ['label' => 'Config license', 'path' => 'license'],
+        'copyright' => ['owner' => 'Config Owner', 'from' => 2020],
+    ],
     'social_links' => [['label' => 'Config social', 'url' => 'https://config.example.test']],
 ];
 PHP);
@@ -74,6 +78,9 @@ PHP);
 write_fixture($root . '/app/Views/pages/page.php', 'PAGE');
 write_fixture($root . '/app/Views/errors/404.php', 'MISSING');
 write_fixture($root . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome.\n");
+// The active theme carries a conventional stylesheet so the test can assert
+// the cascade contract: plugin assets load before theme assets.
+write_fixture($root . '/themes/custom/assets/css/theme.css', '/* theme */');
 write_fixture($root . '/plugins/example/plugin.json', json_encode(['name' => 'example']));
 write_fixture($root . '/plugins/example/bootstrap.php', <<<'PHP'
 <?php
@@ -126,6 +133,11 @@ ok(str_contains($body, '[Config social]'), 'configured social links reach the vi
 ok(str_contains($body, '[Plugin social]'), 'plugin can filter social links');
 ok(str_contains($body, '[/?page=assets/plugins/example/assets/example.css]'), 'plugin stylesheet route reaches view');
 ok(str_contains($body, '[/?page=assets/plugins/example/assets/example.js]'), 'plugin script route reaches view');
+// The theme is the final cascade layer: plugin styles must come first in
+// document order so theme rules win at equal specificity.
+$pluginStylePos = strpos($body, 'assets/plugins/example/assets/example.css');
+$themeStylePos = strpos($body, 'assets/themes/custom/assets/css/theme.css');
+ok($pluginStylePos !== false && $themeStylePos !== false && $pluginStylePos < $themeStylePos, 'plugin stylesheet loads before the theme stylesheet');
 
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\View;
 
@@ -38,9 +39,11 @@ $view->share('site', [
     'base_url' => 'https://example.test/pagekitchen',
     'favicon' => 'assets/favicon.svg',
     'logo_icon' => 'assets/icon.svg',
-    'footer_text' => 'Powered by Fixture.',
-    'footer_credit' => 'Built by Example',
-    'footer_credit_url' => 'https://example.test',
+]);
+$view->share('footer_meta', [
+    'text' => 'Powered by Fixture.',
+    'credit' => 'Built by Example',
+    'credit_url' => 'https://example.test',
 ]);
 $view->share('base_path', '/pagekitchen');
 $view->share('current_path', '/about');
@@ -207,6 +210,7 @@ ok(!str_contains($unsafeFooterHtml, 'javascript:alert'), 'unsafe footer credit U
 // assets/logo.* and assets/favicon.* files are used; the favicon falls back
 // to the logo. The fixture root only needs the layout and the theme files.
 $fixture = sys_get_temp_dir() . '/pk-branding-' . getmypid();
+pk_test_register_cleanup($fixture);
 mkdir($fixture . '/app/Views/layouts', 0777, true);
 mkdir($fixture . '/themes/brandable/assets', 0777, true);
 copy(dirname(__DIR__) . '/app/Views/layouts/base.php', $fixture . '/app/Views/layouts/base.php');

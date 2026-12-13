@@ -14,10 +14,6 @@ return [
         'logo_icon' => '',
         // Optional Open Graph image. Accepts an absolute URL or app-relative path.
         'image' => '',
-        // Plain-text footer line. The credit may also carry a safe external URL.
-        'footer_text' => 'Powered by PageKitchen.',
-        'footer_credit' => 'Built by Lindeas',
-        'footer_credit_url' => 'https://lindeas.com',
     ],
     // Internal items use `path`; external items may use an absolute `url` instead.
     'navigation' => [
@@ -26,13 +22,25 @@ return [
         ['label' => 'Docs', 'path' => 'docs'],
         ['label' => 'Resources', 'path' => 'resources'],
     ],
-    'footer_navigation' => [
-        ['label' => 'Docs', 'path' => 'docs'],
+    // Everything the footer renders. Each key has a matching footer.* hook.
+    'footer' => [
+        // Optional footer line and credit. Together they render as one
+        // continuous phrase — "Powered by PageKitchen" — with the credit
+        // linked when the URL is a safe external http(s) address.
+        // Set both to empty strings for no footer line at all.
+        // Keeping the PageKitchen credit is appreciated, never required.
+        'text' => 'Powered by',
+        'credit' => 'PageKitchen',
+        'credit_url' => 'https://github.com/lindeas/pagekitchen',
+        // Footer navigation items; internal `path` or absolute `url`.
+        'navigation' => [
+            ['label' => 'Docs', 'path' => 'docs'],
+        ],
+        // Optional license text/link shown beside the footer credit. Set to [] to hide it.
+        'license' => ['label' => 'GPL-2.0-or-later', 'path' => 'license'],
+        // Optional copyright notice. `to` may be null to use the current year.
+        'copyright' => ['owner' => 'Lindeas', 'from' => 2026, 'to' => null],
     ],
-    // Optional license text/link shown beside the footer credit. Set to [] to hide it.
-    'footer_license' => ['label' => 'GPL-2.0-or-later', 'path' => 'license'],
-    // Optional copyright notice. `to` may be null to use the current year.
-    'footer_copyright' => ['owner' => 'Lindeas', 'from' => 2026, 'to' => null],
     // Optional external profile links shown in the footer. Entries need a label, an icon, or both.
     // Bundled icons switch to their service color on hover.
     'social_links' => [
@@ -62,6 +70,9 @@ return [
         'transport' => 'mail',
         'from' => '',
         'spool' => 'data/contact-mail',
+        // The plugin appends its page to the main navigation under this label.
+        // Rename it here; an empty string disables the automatic entry.
+        'navigation_label' => 'Contact',
     ],
     'database' => ['enabled' => false],
     'auth' => ['enabled' => false],

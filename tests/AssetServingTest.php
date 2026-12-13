@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Request;
@@ -40,6 +41,7 @@ function write_fixture(string $path, string $content): void
 }
 
 $root = sys_get_temp_dir() . '/pk-asset-serving-' . getmypid();
+pk_test_register_cleanup($root);
 write_fixture($root . '/config/pagekitchen.defaults.php', <<<'PHP'
 <?php
 return [

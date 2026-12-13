@@ -34,4 +34,6 @@ Core emits only semantic markup:
 </nav>
 ```
 
-All presentation belongs to the theme. Style the `.breadcrumbs` block in the theme stylesheet; no template override is needed because the markup carries no presentation decisions beyond structure.
+The plugin ships a default stylesheet (`assets/breadcrumbs.css`) that makes the trail look complete out of the box: horizontal flex layout, chevron separators, muted links that brighten on hover. It is deliberately theme-neutral — colors inherit from the surrounding page and emphasis is expressed through opacity, so it reads correctly on light and dark themes alike.
+
+Themes only enhance it. Override or extend the `.breadcrumbs` rules in the theme stylesheet when the design wants stronger branding; no template override is needed because the markup carries no presentation decisions beyond structure.

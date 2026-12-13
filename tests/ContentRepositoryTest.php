@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\ContentRepository;
 
@@ -30,6 +31,7 @@ function ok(bool $condition, string $name): void
 }
 
 $base = sys_get_temp_dir() . '/pk-content-test-' . getmypid();
+pk_test_register_cleanup($base);
 $content = $base . '/content';
 mkdir($content . '/pages/services', 0777, true);
 mkdir($content . '/resources/guides', 0777, true);

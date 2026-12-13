@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\PluginRouteRegistry;
@@ -36,6 +37,7 @@ function ok(bool $condition, string $name): void
 function makeAppRoot(string $baseUrl): string
 {
     $root = sys_get_temp_dir() . '/pk-routing-test-' . getmypid() . '-' . uniqid();
+    pk_test_register_cleanup($root);
     mkdir($root . '/config', 0777, true);
     mkdir($root . '/content/pages/services', 0777, true);
     mkdir($root . '/content/resources', 0777, true);

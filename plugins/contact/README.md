@@ -21,16 +21,20 @@ Configure delivery in the same file:
 ],
 ```
 
-Add the page to navigation when wanted:
+## Navigation entry
+
+The plugin appends its page to the main navigation automatically — a contact form nobody can find is not a feature. The entry is labeled `Contact` by default, appears last, and is never duplicated when the configured navigation already points at the contact path.
+
+`contact.navigation_label` renames the entry:
 
 ```php
-'navigation' => [
-    ['label' => 'About', 'path' => 'about'],
-    ['label' => 'Contact', 'path' => 'contact'],
+'contact' => [
+    // ...
+    'navigation_label' => 'Write to us',
 ],
 ```
 
-Navigation lists replace the default list, so include every item the site needs.
+Set the label to an empty string to disable the automatic entry, for example when the site places its own contact link elsewhere in the navigation order.
 
 ## Transports
 

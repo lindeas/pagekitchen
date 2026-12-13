@@ -13,6 +13,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Request;
@@ -37,6 +38,7 @@ function ok(bool $condition, string $name): void
 function makeBreadcrumbsApp(bool $pluginEnabled): string
 {
     $root = sys_get_temp_dir() . '/pk-breadcrumbs-test-' . getmypid() . '-' . uniqid();
+    pk_test_register_cleanup($root);
     mkdir($root . '/config', 0777, true);
     mkdir($root . '/content/pages/services', 0777, true);
     mkdir($root . '/app/Views/layouts', 0777, true);
@@ -68,7 +70,9 @@ return [
 PHP);
     // Templates own the breadcrumb placement, mirroring the real contract:
     // the layout never emits them, page templates echo the shared variable.
-    file_put_contents($root . '/app/Views/layouts/base.php', 'layout[<?= $content ?>]');
+    // The fixture layout also lists the extension styles so the test can
+    // verify the plugin ships and registers its default stylesheet.
+    file_put_contents($root . '/app/Views/layouts/base.php', 'layout[<?php foreach (($extension_styles ?? []) as $style): ?>|<?= $style ?><?php endforeach; ?><?= $content ?>]');
     file_put_contents($root . '/app/Views/pages/page.php', '<?= $breadcrumbs ?? "" ?>page');
     file_put_contents($root . '/app/Views/errors/404.php', 'missing');
 
@@ -98,11 +102,13 @@ function requestPath(string $root, string $path): string
 $rootOff = makeBreadcrumbsApp(false);
 $html = requestPath($rootOff, '/services/installation');
 ok(!str_contains($html, 'class="breadcrumbs"'), 'disabled plugin renders nothing');
+ok(!str_contains($html, 'breadcrumbs.css'), 'disabled plugin registers no stylesheet');
 
 $root = makeBreadcrumbsApp(true);
 
 $html = requestPath($root, '/services/installation');
 ok(str_contains($html, 'class="breadcrumbs"'), 'nested page renders the breadcrumb nav');
+ok(str_contains($html, 'breadcrumbs.css'), 'plugin registers its default stylesheet');
 ok(substr_count($html, 'class="breadcrumbs"') === 1, 'the trail renders exactly once per request');
 ok(str_contains($html, '>Home</a>'), 'trail starts with a Home link');
 ok(str_contains($html, '?page=services') && str_contains($html, '>Our services</a>'), 'intermediate crumb links with the content title');

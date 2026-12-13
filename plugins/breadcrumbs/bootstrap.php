@@ -9,9 +9,17 @@
  * still show "Home › Contact". Titles come from the content repository;
  * segments without a content item fall back to a humanized slug. Only the
  * homepage itself renders no trail, since it is the root of the hierarchy.
- * Core provides only the `layout.breadcrumbs` insertion point — presentation
- * is the theme's.
+ * Core provides only the `layout.breadcrumbs` insertion point. The plugin
+ * ships its own default presentation — a working feature must look complete
+ * out of the box; themes only enhance it.
  */
+
+// The default stylesheet is small and theme-neutral: colors inherit and
+// emphasis is expressed through opacity, so it sits correctly on any theme.
+pk_register_filter('assets.styles', static function (array $styles): array {
+    $styles[] = pk_plugin_asset_path('breadcrumbs', 'assets/breadcrumbs.css');
+    return $styles;
+});
 
 pk_register_filter('layout.breadcrumbs', static function (string $html, array $context): string {
     $kernel = $context['kernel'] ?? null;

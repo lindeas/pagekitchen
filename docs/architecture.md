@@ -2,6 +2,20 @@
 
 PageKitchen is a static-first, database-optional PHP foundation.
 
+## Design principles
+
+These principles govern presentation and feature behavior. They exist so that the same questions never need re-deciding.
+
+**No hidden presentation defaults.** Core never renders presentation the owner did not configure — no fallback credit lines, no assumed copyright holders, no implied navigation. An installation that empties a key gets a clean result, and deleting a key behaves identically to emptying it. Defaults live in the example config as visible, working examples: the example config is the file every installation starts from, so whatever it contains is owner-visible and owner-editable from line one.
+
+**Attribution is a social contract, never a mechanism.** Credit for PageKitchen is appreciated and suggested through the example config, but nothing in core forces it, smuggles it in, or punishes its removal. A CMS that requires visible credit is not free software in practice regardless of its license.
+
+**Features are reachable out of the box.** A plugin whose output cannot be found is not a feature. Plugins therefore advertise their pages where a visitor expects them — the contact plugin appends its navigation entry, for example — but never duplicate an entry the owner already configured, and never claim space where duplication is a design choice, such as the footer. The footer is owner-curated design space: plugins touch it only when their pages would otherwise be entirely unreachable.
+
+**Features look complete out of the box.** A plugin ships its own neutral default presentation through the asset pipeline, as the breadcrumbs stylesheet does. Themes enhance and brand; they are never a required implementation step for a working feature. Default presentation is theme-neutral by construction: colors `inherit` from the surrounding page and emphasis is expressed through `opacity`, so it reads correctly on light and dark themes alike without knowing anything about them.
+
+**Owner effort goes to owner intent.** Configuration keys are added only when they express something the owner cannot already say as plainly in existing config. A key that saves no work over the plain form it abbreviates is machinery without purpose, and every key carries a documentation cost forever.
+
 ## Layers
 
 - **Controllers** handle HTTP input and return responses.
@@ -15,9 +29,9 @@ Public static requests do not initialize a database, auth session, migrations, o
 
 ## Plugins and themes
 
-Themes own presentation and may override core or plugin views. Plugins own behavior and may register routes, hooks, filters, services, views, and assets. Product-specific behavior must remain downstream in product plugins, product themes, content, and configuration.
+Themes own the site's presentation and may override core or plugin views. Plugins own behavior — including the neutral default presentation of their own output — and may register routes, hooks, filters, services, views, and assets. Product-specific behavior must remain downstream in product plugins, product themes, content, and configuration.
 
-Theme and plugin assets remain in their source folders and are exposed through validated asset routes. Enabled plugins may add stylesheets or scripts through `assets.styles` and `assets.scripts`; themes may link their own source-folder assets through `url_for(pk_theme_asset_path(...))`. The routes reject traversal and non-asset file types, so PHP source is not downloadable. Plugins may also adjust header/footer navigation, the footer license, social links, and site metadata through documented filters.
+Theme and plugin assets remain in their source folders and are exposed through validated asset routes. Enabled plugins may add stylesheets or scripts through `assets.styles` and `assets.scripts`; themes may link their own source-folder assets through `url_for(pk_theme_asset_path(...))`. Plugin assets load before the theme's own stylesheet and script: the theme is the final cascade layer, so plugin-shipped defaults lose to theme enhancements at equal specificity. The routes reject traversal and non-asset file types, so PHP source is not downloadable. Plugins may also adjust header/footer navigation, the footer license, social links, and site metadata through documented filters.
 
 ## Downstream ownership
 
@@ -41,7 +55,7 @@ Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names ar
 
 ## Configuration-facing presentation
 
-`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, optional `site.image`, `site.footer_text`, optional `site.footer_credit`, and optional `site.footer_credit_url` drive the base layout. `navigation` and `footer_navigation` are top-level lists of `label`/`path` items for internal pages; an absolute `url` may be used instead for external links. `footer_license` is an optional single `label` item beside the footer credit, with optional `path` or `url` for linking it. `footer_copyright` is an optional `owner`/`from`/`to` notice beside it. `social_links` is a separate top-level list of external `url` profile links, each with a `label`, a validated `icon`, or both, rendered in the footer. Plugins can adjust these through `navigation.items`, `footer.navigation`, `footer.license`, `footer.copyright`, and `social.links`. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
+`site.name`, `site.slogan`, `site.language`, `site.base_url`, `site.favicon`, optional `site.logo_icon`, and optional `site.image` drive the base layout. `navigation` is a top-level list of `label`/`path` items for internal pages; an absolute `url` may be used instead for external links. The grouped `footer` section owns everything the footer renders: `text`/`credit`/`credit_url` for the powered-by line, `navigation` for footer links, `license` as an optional single `label` item with optional `path` or `url`, and `copyright` as an optional `owner`/`from`/`to` notice. `social_links` is a separate top-level list of external `url` profile links, each with a `label`, a validated `icon`, or both, rendered in the footer. Plugins can adjust these through `navigation.items`, `footer.navigation`, `footer.license`, `footer.copyright`, `footer.meta`, and `social.links`. Pages and resources still own their titles, descriptions, robots directives, and canonical paths.
 
 ## Testing
 

@@ -17,6 +17,7 @@ declare(strict_types=1);
 session_start();
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\PluginRouteRegistry;
@@ -38,9 +39,10 @@ function ok(bool $condition, string $name): void
     }
 }
 
-function makeContactApp(bool $pluginEnabled, string $spool): string
+function makeContactApp(bool $pluginEnabled, string $spool, ?string $navigationLabel = null, bool $navigationHasContact = false): string
 {
     $root = sys_get_temp_dir() . '/pk-contact-test-' . getmypid() . '-' . uniqid();
+    pk_test_register_cleanup($root);
     mkdir($root . '/config', 0777, true);
     mkdir($root . '/content/pages', 0777, true);
     mkdir($root . '/app/Views/layouts', 0777, true);
@@ -50,17 +52,22 @@ function makeContactApp(bool $pluginEnabled, string $spool): string
     symlink(dirname(__DIR__) . '/plugins/contact', $root . '/plugins/contact');
 
     $enabled = $pluginEnabled ? "['contact']" : '[]';
+    // A null label leaves the key absent so the plugin default applies; any
+    // string — including the empty one — is written into the fixture config.
+    $labelLine = $navigationLabel === null ? '' : "\n        'navigation_label' => '{$navigationLabel}',";
+    $navigation = $navigationHasContact ? "[['label' => 'Reach us', 'path' => 'contact']]" : '[]';
     file_put_contents($root . '/config/pagekitchen.defaults.php', <<<PHP
 <?php
 return [
     'site' => ['name' => 'Fixture', 'slogan' => '', 'base_url' => 'http://localhost', 'language' => 'en'],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
+    'navigation' => {$navigation},
     'contact' => [
         'recipient' => 'contact@example.test',
         'transport' => 'file',
         'from' => 'no-reply@example.test',
-        'spool' => '{$spool}',
+        'spool' => '{$spool}',{$labelLine}
     ],
     'database' => ['enabled' => false],
     'auth' => ['enabled' => false],
@@ -75,7 +82,9 @@ return [
     '/{slug}' => [PageController::class, 'show'],
 ];
 PHP);
-    file_put_contents($root . '/app/Views/layouts/base.php', 'layout[<?= $content ?>]');
+    // The fixture layout lists the shared navigation labels so the test can
+    // verify the plugin's automatic navigation entry.
+    file_put_contents($root . '/app/Views/layouts/base.php', 'layout[<?php foreach (($navigation ?? []) as $navItem): ?>|<?= $navItem["label"] ?? "" ?><?php endforeach; ?><?= $content ?>]');
     file_put_contents($root . '/app/Views/pages/page.php', 'page');
     file_put_contents($root . '/app/Views/errors/404.php', 'missing');
     file_put_contents($root . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome body.\n");
@@ -84,6 +93,7 @@ PHP);
 
 $_SERVER['SCRIPT_NAME'] = '/index.php';
 $spool = sys_get_temp_dir() . '/pk-contact-spool-' . getmypid() . '-' . uniqid();
+pk_test_register_cleanup($spool);
 $root = makeContactApp(true, $spool);
 $kernel = Kernel::boot($root);
 
@@ -154,6 +164,24 @@ ok(!$publicSpoolMailer->send($validPost), 'file transport refuses a public spool
 
 $response = $kernel->handle(new Request('GET', '/contact/extra', [], [], []));
 ok($response->status() === 404, 'unknown contact action is not found');
+
+// Navigation integration: an enabled plugin advertises its reachable form.
+$response = $kernel->handle(new Request('GET', '/', [], [], []));
+ok(substr_count($response->body(), '|Contact') === 1, 'contact plugin appends its navigation entry by default');
+
+$customKernel = Kernel::boot(makeContactApp(true, $spool, 'Write to us'));
+$response = $customKernel->handle(new Request('GET', '/', [], [], []));
+ok(str_contains($response->body(), '|Write to us'), 'custom navigation label renders');
+ok(!str_contains($response->body(), '|Contact'), 'custom label replaces the default');
+
+$hiddenKernel = Kernel::boot(makeContactApp(true, $spool, ''));
+$response = $hiddenKernel->handle(new Request('GET', '/', [], [], []));
+ok(!str_contains($response->body(), '|Contact'), 'empty navigation label disables the automatic entry');
+
+$dedupKernel = Kernel::boot(makeContactApp(true, $spool, null, true));
+$response = $dedupKernel->handle(new Request('GET', '/', [], [], []));
+ok(!str_contains($response->body(), '|Contact'), 'configured contact entry is never duplicated');
+ok(substr_count($response->body(), '|Reach us') === 1, 'configured contact entry survives untouched');
 
 PluginRouteRegistry::reset();
 $disabledRoot = makeContactApp(false, $spool);

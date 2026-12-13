@@ -1,0 +1,47 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Default breadcrumb presentation shipped by the plugin. Colors inherit from
+ * the surrounding page and emphasis is expressed through opacity, so the
+ * trail reads correctly on light and dark themes alike. Themes override or
+ * extend these rules when their design wants stronger branding.
+ */
+
+.breadcrumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+    font-size: .85rem;
+}
+
+.breadcrumbs li {
+    display: inline-flex;
+    align-items: baseline;
+}
+
+/* The chevron separator belongs to presentation, not to the markup, so
+ * screen readers never announce it. */
+.breadcrumbs li + li::before {
+    content: "›";
+    margin: 0 .45rem;
+    opacity: .45;
+}
+
+.breadcrumbs a {
+    color: inherit;
+    text-decoration: none;
+    opacity: .7;
+}
+
+.breadcrumbs a:hover {
+    text-decoration: underline;
+    opacity: 1;
+}
+
+/* The trail ends at the current page: plain text, full strength. */
+.breadcrumbs [aria-current] {
+    font-weight: 500;
+}

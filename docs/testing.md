@@ -33,7 +33,7 @@ Every test file must:
 - end with exactly one `Results: N passed, M failed` summary line
 - exit nonzero when any check fails
 - avoid network access and external services
-- clean up after itself or use unique temporary directories
+- clean up every temporary artifact: register each file and directory with `pk_test_register_cleanup()` from `tests/test-support.php` the moment it is created, and the shutdown handler removes it even when the test exits early. Unique temp names avoid collisions; they are not a substitute for cleanup
 
 Tests run in subprocesses, so they may use process-local globals when needed
 to simulate web-server state. Keep that simulation explicit in the test.
@@ -43,7 +43,8 @@ to simulate web-server state. Keep that simulation explicit in the test.
 | File                    | Verifies                                                          |
 |-------------------------|-------------------------------------------------------------------|
 | `AssetServingTest`      | routed assets, enabled plugins, traversal and source protection   |
-| `ContactPluginTest`     | contact form, CSRF, validation, honeypot, delivery                |
+| `BreadcrumbsTest`       | trail building, slug fallback, stylesheet registration            |
+| `ContactPluginTest`     | contact form, CSRF, validation, honeypot, delivery, navigation    |
 | `ContentRepositoryTest` | frontmatter, nested content, path traversal refusal               |
 | `ExtensionHooksTest`    | site, navigation, footer, license, social, and asset filters      |
 | `HeadTest`              | metadata, navigation, footer, license, social, and assets         |
