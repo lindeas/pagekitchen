@@ -136,26 +136,7 @@ final class ContactMailer
     /** Spooled messages are private and must never be web-accessible files. */
     private function isPublicPath(string $path): bool
     {
-        $publicRoot = $this->normalizePath(str_replace('\\', '/', $this->appRoot . '/public_html'));
-        $path = $this->normalizePath(str_replace('\\', '/', $path));
-        return $path === $publicRoot || str_starts_with($path, $publicRoot . '/');
-    }
-
-    /** Resolve dot segments enough for a boundary check before the path exists. */
-    private function normalizePath(string $path): string
-    {
-        $parts = [];
-        foreach (explode('/', $path) as $part) {
-            if ($part === '' || $part === '.') {
-                continue;
-            }
-            if ($part === '..') {
-                array_pop($parts);
-                continue;
-            }
-            $parts[] = $part;
-        }
-        return '/' . implode('/', $parts);
+        return ContactPaths::isPublicPath($this->appRoot, $path);
     }
 
     /**

@@ -61,7 +61,9 @@ Theme and plugin assets stay in their source folders and are served by PageKitch
 
 ## Contact plugin deployment
 
-The contact page is supplied by the optional `contact` plugin rather than the static core. Enable `contact` in `plugins.enabled`, configure `contact.recipient`, and choose `contact.transport`. Use `mail` only when the host has working outgoing mail through PHP; otherwise use `file` during development and inspect the configured spool directory. The default spool below `data/` is runtime data and is ignored by git. See `plugins/contact/README.md` for the exact configuration shape.
+The contact page is supplied by the optional `contact` plugin rather than the static core. Enable `contact` in `plugins.enabled` and configure delivery in `config/plugins/contact.conf.php` — the plugin ships `config.example.php` as the template. Use `mail` only when the host has working outgoing mail through PHP; otherwise use `file` during development and inspect the configured spool directory. The default spool below `data/` is runtime data and is ignored by git.
+
+Production forms should also enable the `antispam` plugin; without it the form delivers completely unprotected. Its configuration lives in `config/plugins/antispam.conf.php` and needs nothing to start — the code defaults are secure — but a deployment behind a reverse proxy or CDN must list its proxy addresses in `trusted_proxies` or the per-IP throttle keys on one shared proxy address. The throttle and quarantine stores also live below `data/`, so the directory must be writable by the web server; the quarantine log is the review trail for rejected spam and is worth a look after tuning thresholds. See `plugins/antispam/README.md` for the exact configuration shape.
 
 ## Web-server neutrality rule
 

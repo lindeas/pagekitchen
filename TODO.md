@@ -7,6 +7,8 @@
 > belong in Modules and plugins. Compatibility work belongs in Downstream
 > compatibility. Numbers are stable ids inside this file; never renumber when
 > moving items, and never reference another task by number in item text.
+> Update the footer totals whenever any numbered item changes state or the
+> numbered list changes.
 >
 > **Item style:** title plus one or two short sentences describing what
 > remains to be done. Implementation detail belongs in `docs/` or in code
@@ -24,6 +26,7 @@
 18. 🔴 **Adopt migration runner with schema ledger** — when the optional database module lands, use timestamped `database/migrations/` files, a `scripts/migrate.php` runner with lint, apply, verify, and baseline commands, a checksum ledger table, and a canonical `database/schema.sql`. The reference implementation has this working end to end.
 19. 🔴 **Add deployment self-check script** — `scripts/self-check.php` verifies that configuration loads, content and asset paths exist, writable directories are writable, and required PHP versions and extensions are present, with a non-zero exit on failure for ops monitoring.
 20. 🔴 **Add config consistency test** — verify every key in `config/pagekitchen.conf.php.example` exists in `config/pagekitchen.defaults.php` and flag stale example keys, so the configuration contract cannot drift silently.
+32. 🔴 **Define the admin extension contract in core** — decide and document how administrative pages plug into the static-first core: route-prefix ownership, the hook through which plugins register admin panels, the integration points with the optional authentication module for authorization, and the rule that core itself ships no admin UI. Contract first, implementation when the authentication module exists.
 21. ✅ **Support ordered lists in Markdown** — `1.` items render as `<ol>`, switching list types closes the previous list.
 22. ✅ **Decide the single-H1 authoring rule** — the page template renders the frontmatter title as the sole `<h1>`; Markdown bodies start at `##`. Documented in the authoring guide and architecture doc.
 23. ✅ **Support pipe tables in Markdown** — header/delimiter/body rows render as `<table>` with column alignment from delimiter colons; inline markup works in cells.
@@ -41,6 +44,12 @@
 3. ✅ **Implement contact email delivery and CSRF protection** — move the contact flow into an optional plugin, validate input, protect POSTs, and deliver through configurable mail transports.
 13. ✅ **Implement routed plugin/theme asset serving** — expose extension assets from source folders through validated routes without copying files into `public_html`.
 14. ✅ **Implement first-class theme extension points** — add plugin-view overrides, extension asset filters, and navigation/site metadata filters.
+28. 🟢 **Contact form interaction proof** — single-use nonces with a small session pool for multi-tab use, minimum fill time, and maximum token age; every message now costs a bot a full GET-wait-POST cycle. Defaults on, thresholds configurable in the contact section. Implemented and test-covered; awaiting verification.
+29. 🟢 **Contact form rate limiting** — file-based throttle store fitting the static-first core: per-IP cap per hour plus a global circuit-breaker, atomic writes with lock, self-cleaning. No database dependency. Implemented and test-covered; awaiting verification.
+30. 🟢 **Contact form content scoring with quarantine log** — scored heuristics (link count, configurable keywords) with conservative defaults; every discarded submission logged with reason codes to a capped quarantine file so false positives stay visible and tunable. Implemented and test-covered; awaiting verification.
+31. 🟢 **Contact form optional captcha** — provider-agnostic configuration (Turnstile/hCaptcha/reCAPTCHA) with server-side verification, off by default, no SDK dependency, CSP widened per provider only when enabled. Implemented and test-covered; awaiting verification.
+33. 🔴 **Implement the admin plugin** — a central administrative area where plugins surface their operational state: contact quarantine review and release, throttle statistics, delivery-spool inspection, configuration overview. Built on the admin extension contract; requires the authentication module for access control.
+34. 🔴 **Make plugin operational state admin-ready** — as an acceptance criterion for all plugin work: state a future admin UI must display (quarantine entries, throttle counters, spool contents) lives behind service read APIs, never only in raw files the UI would have to parse. Applies immediately to the contact spam-protection items so no retrofit is needed later.
 
 ## Section 3 — Downstream compatibility
 
@@ -48,3 +57,8 @@
 10. 🔴 **Build legacy hook compatibility bridge** — preserve legacy hook names and behavior where needed while moving downstream code to the neutral plugin API.
 11. 🔴 **Build legacy page/action routing adapter** — support legacy page and action routing expectations during migration without weakening method-aware core routing.
 12. 🔴 **Verify asset path compatibility** — confirm legacy and nested asset URLs continue to resolve when PageKitchen is exposed as a root or subdirectory deployment.
+
+---
+
+Total 34
+Done: 12 + 4 to verify · Pending: 18

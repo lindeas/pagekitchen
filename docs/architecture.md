@@ -25,7 +25,7 @@ These principles govern presentation and feature behavior. They exist so that th
 
 ## Boot model
 
-Public static requests do not initialize a database, auth session, migrations, or cron services. Optional modules and plugins must declare and enforce their own requirements. A plugin may start a narrow feature session, as the contact plugin does for CSRF, without making sessions a static-core dependency.
+Public static requests do not initialize a database, auth session, migrations, or cron services. Optional modules and plugins must declare and enforce their own requirements. A plugin may start a narrow feature session, as the contact and antispam plugins do for flash messages and nonces, without making sessions a static-core dependency.
 
 ## Plugins and themes
 
@@ -47,11 +47,15 @@ Routes are method-aware. Exact routes win first, registered plugin prefixes seco
 
 The default `query` route mode accepts legacy-compatible query URLs such as `?page=about` and `?page=resources/welcome`; it requires no rewrite rules and is the baseline for Apache/nginx portability. `path` route mode generates clean URLs such as `/about` and requires optional front-controller rewrites. Query normalization remains available in both modes as a compatibility path.
 
-Plugins are discovered from `plugins/<name>/plugin.json`, loaded only when listed in `plugins.enabled`, and skipped when declared capabilities such as database or auth are disabled. Plugin classes use `PageKitchen\Plugins\<Name>\...` and map to the plugin directory, so plugins can keep their own controllers, services, and views instead of placing feature code in core.
+Plugins are discovered from `plugins/<name>/plugin.json`, loaded only when listed in `plugins.enabled`, and skipped when declared capabilities such as database or auth are disabled. Hard plugin dependencies declared as `requires.plugins` load automatically ahead of the dependent, and the dependent is skipped when one cannot load. Plugin classes use `PageKitchen\Plugins\<Name>\...` and map to the plugin directory, so plugins can keep their own controllers, services, and views instead of placing feature code in core.
 
-The bundled `contact` plugin is the reference feature plugin. It owns the whole contact route and form implementation. Its session-backed CSRF token starts a PHP session only when the contact page is used; the static core itself still does not require sessions. Delivery uses the plugin-owned `contact` configuration and either PHP `mail()` or a development file spool.
+**Plugins are independent of each other and of core.** Core files never mention a plugin by name; integration points are generic hooks, filters, and placeholders. Cross-plugin coupling exists only when a manifest declares it, and optional integration belongs behind hooks — fire a documented filter and accept the pass-through default when nothing listens — never behind class references that break in the other plugin's absence. The bundled pair demonstrates the pattern: `contact` fires the `antispam.*` hook contract at its decision points and works unprotected when nothing answers, while `antispam` implements the contract without knowing contact exists. Reusable protection therefore serves every future form — and eventually core itself — without being copied into each consumer.
 
-Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names are a downstream compatibility concern and are not part of the neutral core contract.
+**Plugin configuration is plugin-owned.** A deployment configures a plugin in `config/plugins/<name>.conf.php`, never in the main config file, and each plugin ships a `config.example.php` documenting its keys. Every key carries a secure code default so protection does not depend on configuration existing. The layered reader merges the plugin file under the top-level key named after the plugin, so code reads `antispam.min_fill_seconds` regardless of which file supplied it.
+
+The bundled `contact` plugin is the reference feature plugin. It owns the contact route and form implementation, starts a PHP session only when the contact page is used — the static core itself still does not require sessions — and delivers through PHP `mail()` or a development file spool. The bundled `antispam` plugin is the reference service plugin: no routes, no pages, a documented hook contract implementing layered spam protection (single-use nonces, throttling, honeypot, content scoring with a quarantine log, optional captcha), documented in its README.
+
+Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names are a downstream compatibility concern and are not part of the neutral core contract. The full authoring contract — manifest, bootstrap, hooks, routes, views, assets, configuration ownership — lives in `plugins/README.md`; content authoring in `docs/content-authoring.md`; theme authoring in `themes/README.md`.
 
 ## Configuration-facing presentation
 

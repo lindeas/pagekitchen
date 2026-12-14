@@ -273,11 +273,13 @@ final class Kernel
 
     public function securityHeaders(): array
     {
+        // The kernel context lets filters (for example a plugin embedding a
+        // third-party widget) widen the policy where a feature requires it.
         return Hooks::apply('security.headers', [
             'Content-Security-Policy' => "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=()',
-        ]);
+        ], ['kernel' => $this]);
     }
 }

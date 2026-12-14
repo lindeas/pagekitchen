@@ -9,6 +9,12 @@ namespace PageKitchen\Core;
  * Defaults are merged with the optional local `pagekitchen.conf.php` file.
  * Associative arrays merge recursively, while list values replace the default
  * list outright so numeric indexes cannot produce surprising mixed arrays.
+ *
+ * Plugin configuration is layered on top from `config/plugins/<name>.conf.php`:
+ * each file returns one plugin's section array and is merged under the
+ * top-level key named after the file. The plugin file is the canonical home
+ * of plugin configuration — it wins over a same-named section in the main
+ * config file, which exists only as a backward-compatible override path.
  */
 
 final class Config
@@ -25,7 +31,22 @@ final class Config
         $defaults = require $root . '/config/pagekitchen.defaults.php';
         $localFile = $root . '/config/pagekitchen.conf.php';
         $local = is_file($localFile) ? require $localFile : [];
-        return new self(self::merge($defaults, is_array($local) ? $local : []));
+        $values = self::merge($defaults, is_array($local) ? $local : []);
+        foreach (glob($root . '/config/plugins/*.conf.php') ?: [] as $pluginFile) {
+            $name = basename($pluginFile, '.conf.php');
+            // Only well-formed plugin names may claim a top-level section;
+            // anything else would let a stray file overwrite core keys.
+            if (!preg_match('/^[a-z0-9][a-z0-9-]*$/', $name)) {
+                continue;
+            }
+            $section = require $pluginFile;
+            if (!is_array($section)) {
+                continue;
+            }
+            $base = isset($values[$name]) && is_array($values[$name]) ? $values[$name] : [];
+            $values[$name] = self::merge($base, $section);
+        }
+        return new self($values);
     }
 
     private static function merge(array $base, array $override): array

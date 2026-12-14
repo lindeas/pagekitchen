@@ -7,9 +7,11 @@ use PageKitchen\Plugins\Contact\Controllers\ContactController;
 /**
  * Contact plugin bootstrap.
  *
- * The plugin owns the whole contact feature: route, form view, validation,
- * CSRF protection, and delivery. The static core only sees one registered
- * route prefix and does not need to know how contact delivery works.
+ * The plugin owns the contact feature's form: route, view, validation, and
+ * delivery. Spam protection is not part of it — the controller fires the
+ * `antispam.*` hook contract and honors the verdicts, so protection comes
+ * from whatever implements that contract (the bundled antispam plugin) and
+ * the form works unprotected when nothing does.
  */
 
 // A reachable form needs a visible entry point, so the plugin appends its

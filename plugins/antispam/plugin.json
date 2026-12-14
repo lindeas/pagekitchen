@@ -1,0 +1,10 @@
+{
+  "name": "antispam",
+  "version": "1.0.0",
+  "description": "Layered anti-spam protection for forms: single-use nonces, throttling, honeypot, content scoring with quarantine, optional captcha",
+  "requires": {
+    "database": false,
+    "auth": false,
+    "plugins": []
+  }
+}

@@ -1,77 +1,161 @@
 # PageKitchen plugins
 
-Plugins are optional and are never required for a static website.
+Plugins own behavior. Themes own presentation. A plugin registers routes,
+hooks, filters, views, and assets without touching core files, and ships a
+neutral default presentation so its feature works and looks complete before
+any theme knows it exists. Plugins are optional and are never required for a
+static website.
+
+Three bundled plugins are the reference implementations. `breadcrumbs` is the
+small complete example: one filter, one asset, no state. `contact` is the
+full example: a route with a controller, services, views, configuration, and
+private runtime state. `antispam` is the service-plugin example: no routes
+and no pages, a hook contract other plugins consume without coupling.
 
 ## Authoring principles
 
 The canonical statements live in `docs/architecture.md` under "Design principles". What they mean for plugin authors in practice:
 
-- **A feature must be reachable out of the box.** Advertise plugin pages where visitors expect them, but never duplicate entries the owner already configured, and never claim owner-curated space such as the footer unless the plugin's pages would otherwise be unreachable.
+- **A feature must be reachable out of the box.** Advertise plugin pages where visitors expect them — usually through `navigation.items` — but never duplicate entries the owner already configured, and never claim owner-curated space such as the footer unless the plugin's pages would otherwise be unreachable.
 - **A feature must look complete out of the box.** Ship a neutral default stylesheet through `assets.styles`; themes enhance it, they are never a required implementation step. Keep defaults theme-neutral: colors `inherit`, emphasis through structure and weight — never muting a theme does not know to reset.
-- **Behavior differences belong in the plugin's config section.** Plugin configuration lives in the main config file under a section named after the plugin, with defaults that work when the keys are absent.
+- **Behavior differences belong in the plugin's configuration.** Plugin configuration lives in the plugin's own file `config/plugins/<name>.conf.php`, never in the main config file. Secure behavior must be the code default: a deployment that never configures the plugin must still be safe.
 
-## Manifest
+## Directory layout
 
-Each plugin lives in `plugins/<plugin-name>/` and provides `plugin.json`:
+```
+plugins/<name>/
+    plugin.json       manifest — required
+    bootstrap.php     registrations — runs on every request when enabled
+    Controllers/      request handlers, PageKitchen\Plugins\<Name>\Controllers
+    Services/         domain logic, PageKitchen\Plugins\<Name>\Services
+    Views/            templates, overridable by themes
+    assets/           css/js/images, served through the asset route
+    README.md         what the plugin does and how to configure it
+```
+
+The plugin name is lowercase kebab-case. Its namespace root is the same name
+in PascalCase: `site-contact` → `PageKitchen\Plugins\SiteContact`. The first
+namespace segment maps to the plugin directory; class autoloading does not
+enable a plugin by itself. Naming detail lives in `docs/naming-conventions.md`.
+
+## The manifest
 
 ```json
 {
   "name": "example",
   "version": "1.0.0",
+  "description": "What the plugin does",
   "requires": {
     "database": false,
-    "auth": false
-  }
+    "auth": false,
+    "plugins": []
+  },
+  "suggests": []
 }
 ```
 
-Enable plugins explicitly in `config/pagekitchen.conf.php`:
+`requires` declares capabilities the plugin cannot work without. A plugin
+that requires a capability the deployment has disabled is skipped — the
+static core must never grow a hard database or auth dependency because a
+plugin exists on disk. An unreadable or invalid manifest fails loudly
+instead: silent partial plugin state is worse than no plugin.
+
+`requires.plugins` names hard plugin dependencies. They load automatically
+before the dependent — they do not need to be listed in `plugins.enabled` —
+and the dependent is skipped when one of them cannot load. `suggests` is
+informational only: it documents an optional integration for whoever reads
+the manifest and has no effect on loading.
+
+## Plugin independence
+
+Plugins are independent of each other and of core. A plugin must not
+reference another plugin's classes or assume its presence unless the
+relationship is declared in its manifest — and even then, optional
+integration belongs behind hooks, not class references: fire a documented
+filter and accept the pass-through default when nothing listens. The bundled
+pair is the reference pattern: `contact` fires the `antispam.*` contract at
+its decision points and works unprotected when no antispam plugin answers;
+`antispam` implements the contract without knowing anything about contact.
+Core files never mention a plugin by name either — integration points are
+generic hooks, filters, and placeholders.
+
+Plugins load only when listed in `plugins.enabled` in configuration. Presence
+in the `plugins/` directory means nothing by itself:
 
 ```php
 'plugins' => ['enabled' => ['example']],
 ```
 
-A plugin whose declared capabilities are disabled is skipped rather than partially initialized.
+## The bootstrap contract
 
-## Bootstrap API
+`bootstrap.php` runs inside the plugin-loading phase of every request. It is
+registration code, not application logic: register routes and filters, define
+nothing that depends on the request having been routed yet. Heavy work
+belongs in controllers and services that run only when their feature is
+actually used — a plugin that costs every page load for a feature one page
+uses is a tax on the whole site. Plugins must not run migrations or mutate
+schema while bootstrapping; database migrations belong to the future explicit
+migration module.
 
-`bootstrap.php` may use:
+## The `pk_` API
 
-- `pk_register_hook($hook, $callback)`
-- `pk_do_hook($hook, $context)`
-- `pk_register_filter($hook, $callback)`
-- `pk_apply_filter($hook, $value, $context)`
-- `pk_register_plugin_route($plugin, $prefix, $definition)`
-- `pk_plugin_asset_path($plugin, $path)`
-- `pk_theme_asset_path($theme, $path)`
+Procedural helpers exposed to bootstraps, defined in `app/plugin-api.php`:
 
-Plugin routes are path-first: `/<prefix>/<action>/<param...>`. Dispatchers receive structured context and must return `PageKitchen\Core\Response`. The `assets` and `resources` first path segments are reserved for core routes and cannot be registered by plugins.
+| Function                                                  | Purpose                                |
+|-----------------------------------------------------------|----------------------------------------|
+| `pk_register_hook($hook, $callback)`                      | listen to an action event              |
+| `pk_do_hook($hook, $context)`                             | dispatch an action event               |
+| `pk_register_filter($hook, $callback)`                    | transform a filtered value             |
+| `pk_apply_filter($hook, $value, $context)`                | apply a filter chain                   |
+| `pk_register_plugin_route($plugin, $prefix, $definition)` | own a URL prefix                       |
+| `pk_plugin_asset_path($plugin, $path)`                    | internal route path for a plugin asset |
+| `pk_theme_asset_path($theme, $path)`                      | internal route path for a theme asset  |
 
-Core extension filters currently include `site.metadata`, `navigation.items`, `footer.navigation`, `footer.license`, `footer.copyright`, `footer.meta`, `social.links`, `assets.styles`, `assets.scripts`, and `layout.breadcrumbs`. The `layout.breadcrumbs` filter receives the current breadcrumb HTML (empty by default) plus `kernel` and `request` context. Its result is shared with templates as `$breadcrumbs`; the layout never emits it, because the layout receives content as already-rendered HTML and could never place the trail inside it. Page templates echo `$breadcrumbs` where their design wants it — core templates render it at the top of the content column, themes may place it anywhere. Asset filters receive internal route paths built with `pk_plugin_asset_path()` or `pk_theme_asset_path()`; the core converts those paths through the active routing mode. Plugin assets always load before the theme's own stylesheet and script: the theme is the final cascade layer, so plugin-shipped default presentation loses to theme enhancements at equal specificity and plugin scripts are available to theme code.
+Filters receive `(value, context)` and return the modified value. Listeners
+receive `(context)` and return nothing. Context arrays carry what the hook
+point offers; most front-end hooks offer `kernel` and `request`.
 
-Plugin classes may use the `PageKitchen\Plugins\<Name>\...` namespace. The first namespace segment maps to the lowercase kebab-case plugin directory; for example, `PageKitchen\Plugins\Contact\Controllers\ContactController` maps to `plugins/contact/Controllers/ContactController.php`. Class autoloading does not enable a plugin by itself.
+## Hook reference
 
-Plugins must not run migrations or mutate schema while bootstrapping. Database migrations belong to the future explicit migration module.
+### Actions
 
-## Views and theme overrides
+| Hook                    | When it fires                                  | Context   |
+|-------------------------|------------------------------------------------|-----------|
+| `kernel.plugins_loaded` | after plugins boot, before view data is shared | `manager` |
+| `kernel.request`        | immediately before the router dispatches       | `request` |
 
-Plugin HTML templates live in `Views/` inside the plugin. Render them through `View::renderPlugin($plugin, $template, $data)` so the active theme may provide an override at:
+### Filters — page furniture
 
-```text
-themes/<theme>/views/plugins/<plugin>/<template>.php
-```
+All of these receive the configured value and may adjust it per request.
+Context carries `kernel` and `request`.
 
-Plugins must not require or duplicate theme templates directly.
+| Hook                | Value                              | Controls                             |
+|---------------------|------------------------------------|--------------------------------------|
+| `site.metadata`     | `site` config array                | site name, slogan, branding metadata |
+| `navigation.items`  | list of `label`/`path` items       | main navigation                      |
+| `footer.navigation` | list of items                      | footer link row                      |
+| `footer.license`    | single `label`/`path` item         | footer license link                  |
+| `footer.copyright`  | `owner`/`from`/`to` array          | copyright notice                     |
+| `footer.meta`       | `text`/`credit`/`credit_url` array | powered-by line                      |
+| `social.links`      | list of external links             | footer social profiles               |
 
-## Assets
+A plugin whose pages are user-facing should advertise them in
+`navigation.items`. Never duplicate an entry the owner already configured:
+check existing items for your path before appending. The contact plugin is
+the reference pattern.
 
-Public CSS, JavaScript, images, and fonts stay inside the plugin, normally below `assets/`. They are served through the core route:
+### Filters — assets
 
-```text
-/assets/plugins/<plugin-name>/<asset-path>
-```
+| Hook             | Value                        | Controls                         |
+|------------------|------------------------------|----------------------------------|
+| `assets.styles`  | list of internal asset paths | stylesheets loaded on every page |
+| `assets.scripts` | list of internal asset paths | scripts loaded on every page     |
 
-A plugin chooses when to load a stylesheet or script through `assets.styles` or `assets.scripts`:
+Both filters receive an empty list; theme assets are appended after all
+plugin assets, because the theme is the final cascade layer and must win at
+equal specificity. Entries are internal route paths built with
+`pk_plugin_asset_path()`, never filesystem paths or URLs. Because they load
+on every page, keep plugin assets small and neutral.
 
 ```php
 pk_register_filter('assets.styles', static function (array $styles): array {
@@ -80,8 +164,118 @@ pk_register_filter('assets.styles', static function (array $styles): array {
 });
 ```
 
-Only enabled plugins can serve assets. The route validates the path and only exposes known browser asset types; it cannot download PHP source or manifest files.
+### Filters — layout and security
+
+| Hook                 | Value                        | Controls                       |
+|----------------------|------------------------------|--------------------------------|
+| `layout.breadcrumbs` | HTML string, initially empty | breadcrumb insertion point     |
+| `security.headers`   | response header array        | CSP and other security headers |
+
+`layout.breadcrumbs` is a deliberately unusual contract: core owns nothing
+but the insertion point, and whichever extension provides the trail owns the
+whole HTML string. The result is shared with templates as `$breadcrumbs`; the
+layout never emits it, because the layout receives content as
+already-rendered HTML and could never place the trail inside it. Page
+templates echo `$breadcrumbs` where their design wants it.
+
+`security.headers` exists so a feature that legitimately needs a wider
+policy — an embedded third-party widget — can widen exactly what it
+requires. Never use it to weaken a policy for convenience; the widening must
+be as narrow as the feature allows.
+
+## Plugin routes
+
+```php
+pk_register_plugin_route('contact', 'contact', [
+    'methods' => ['GET', 'POST'],
+    'dispatcher' => static function (string $action, array $context): Response {
+        $kernel = $context['kernel'];
+        return (new ContactController($kernel))->handle($action);
+    },
+]);
+```
+
+A plugin owns everything below one first path segment — `contact` owns
+`/contact`, `/contact/anything`. The first segment after the prefix is passed
+to the dispatcher as `$action`; deeper segments arrive as
+`$context['params']` and are the plugin's own input to validate. The
+dispatcher must return a `PageKitchen\Core\Response`. Segments `assets` and
+`resources` are reserved for core and cannot be registered.
+
+The registry carries an `access` key defaulting to `public`. Enforcement of
+anything beyond public access is the future authentication module's concern;
+do not build plugin-local access checks against it yet.
+
+Routing precedence across the whole application: configured redirects first,
+exact routes second, registered plugin prefixes third, `{slug}` content
+placeholders last. A plugin prefix therefore beats a content page that
+happens to share its first segment — choose prefixes that cannot collide
+with the site's content.
+
+## Views
+
+Controllers render plugin templates through `$kernel->view()->renderPlugin($plugin, $template, $data)`:
+
+1. `themes/<active-theme>/views/plugins/<plugin>/<template>.php` — theme override wins
+2. `plugins/<plugin>/Views/<template>.php` — the plugin's own default
+
+Templates receive their data explicitly and must not read globals. The
+kernel already shares `site`, `navigation`, the footer values, `url_for`,
+`breadcrumbs`, and the extension asset lists into every view; a plugin view
+additionally receives exactly what its controller passes. Plugin templates
+that render a full page should wrap themselves in the base layout the same
+way the contact controller does, so the page carries the site's furniture.
+Plugins must not require or duplicate theme templates directly.
+
+## Assets
+
+Public CSS, JavaScript, images, and fonts stay inside the plugin, normally
+below `assets/`. They are served through the core route:
+
+```text
+/assets/plugins/<plugin-name>/<asset-path>
+```
+
+No copying into `public_html`. Only enabled plugins can serve assets. The
+route validates the path and only exposes known browser asset types; it
+cannot download PHP source or manifest files. Inside templates, build URLs
+with `$url_for(pk_plugin_asset_path('name', 'assets/file.css'))`.
+
+## Configuration ownership
+
+A plugin's configuration lives in its own file, never in the main config.
+The deployment file is `config/plugins/<name>.conf.php` — a PHP file
+returning the plugin's section array, loaded under the top-level config key
+named after the plugin. The plugin ships a `config.example.php` documenting
+every key, and every key carries a secure code default so a deployment
+without the file is still safe. The main `pagekitchen.conf.php` and its
+example stay free of plugin sections; a same-named section there still
+merges underneath the plugin file as a backward-compatible override path,
+nothing more.
+
+Private runtime state (spools, logs, throttle stores) belongs below `data/`
+and must never resolve inside `public_html`; the contact plugin's
+`ContactPaths` guard is the reference boundary check.
+
+## Operational state
+
+When a plugin accumulates state a site owner or a future admin interface
+must inspect — quarantined submissions, throttle counters, spool contents —
+that state lives behind service read APIs, never only in files an interface
+would have to parse. Write the read API when the state is born; retrofitting
+means an admin UI has to reverse-engineer file formats.
+
+## Testing
+
+Plugin behavior belongs in standalone tests next to the core suite; the
+contact test shows the full pattern: boot a fixture kernel in a temp tree,
+symlink the plugin into it, and drive requests through `Kernel::handle`.
+Injectable clocks and transports keep time-based and network-facing code
+testable without network access. The test contract itself is in
+`docs/testing.md`.
 
 ## Bundled plugins
 
-- `contact` — optional public contact form with validation, CSRF protection, honeypot bot filtering, and configurable `mail` or development `file` delivery. See [contact/README.md](contact/README.md).
+- `contact` — optional public contact form with validation and configurable `mail` or development `file` delivery. Spam protection arrives through the antispam hook contract. See [contact/README.md](contact/README.md).
+- `antispam` — layered anti-spam protection any form can use through its hook contract: single-use nonces, throttling, honeypot, content scoring with a quarantine log, optional captcha. See [antispam/README.md](antispam/README.md).
+- `breadcrumbs` — Home › section › page trail derived from the URL hierarchy, with a theme-neutral default stylesheet. See [breadcrumbs/README.md](breadcrumbs/README.md).

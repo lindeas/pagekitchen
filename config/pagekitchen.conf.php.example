@@ -63,18 +63,9 @@ return [
     ],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
-    // Required when the optional contact plugin is enabled.
-    'contact' => [
-        'recipient' => 'contact@example.com',
-        // Use `mail` for real delivery or `file` for a local development spool.
-        'transport' => 'mail',
-        'from' => '',
-        'spool' => 'data/contact-mail',
-        // The plugin appends its page to the main navigation under this label.
-        // Rename it here; an empty string disables the automatic entry.
-        'navigation_label' => 'Contact',
-    ],
     'database' => ['enabled' => false],
     'auth' => ['enabled' => false],
+    // Plugins carry their own configuration in `config/plugins/<name>.conf.php`.
+    // Each bundled plugin ships a `config.example.php` to copy.
     'plugins' => ['enabled' => []],
 ];

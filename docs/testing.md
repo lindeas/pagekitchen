@@ -40,20 +40,21 @@ to simulate web-server state. Keep that simulation explicit in the test.
 
 ## Current coverage
 
-| File                    | Verifies                                                          |
-|-------------------------|-------------------------------------------------------------------|
-| `AssetServingTest`      | routed assets, enabled plugins, traversal and source protection   |
-| `BreadcrumbsTest`       | trail building, slug fallback, stylesheet registration            |
-| `ContactPluginTest`     | contact form, CSRF, validation, honeypot, delivery, navigation    |
-| `ContentRepositoryTest` | frontmatter, nested content, path traversal refusal               |
-| `ExtensionHooksTest`    | site, navigation, footer, license, social, and asset filters      |
-| `HeadTest`              | metadata, navigation, footer, license, social, and assets         |
-| `MarkdownTest`          | formatting subset, escaping, unsafe URL handling                  |
-| `PluginAndViewTest`     | plugin capabilities, config merge, theme/plugin view fallback     |
-| `RoutingTest`           | query mode, subdirectories, methods, redirects                    |
-| `SitemapGeneratorTest`  | published URL inventory and XML generation                        |
+| File                    | Verifies                                                              |
+|-------------------------|-----------------------------------------------------------------------|
+| `AntispamPluginTest`    | tokens, throttle, scorer, quarantine, captcha, pipeline, dependencies |
+| `AssetServingTest`      | routed assets, enabled plugins, traversal and source protection       |
+| `BreadcrumbsTest`       | trail building, slug fallback, stylesheet registration                |
+| `ContactPluginTest`     | contact form end-to-end, delivery, antispam contract integration      |
+| `ContentRepositoryTest` | frontmatter, nested content, path traversal refusal                   |
+| `ExtensionHooksTest`    | site, navigation, footer, license, social, and asset filters          |
+| `HeadTest`              | metadata, navigation, footer, license, social, and assets             |
+| `MarkdownTest`          | formatting subset, escaping, unsafe URL handling                      |
+| `PluginAndViewTest`     | plugin capabilities, config merge, theme/plugin view fallback         |
+| `RoutingTest`           | query mode, subdirectories, methods, redirects, security headers      |
+| `SitemapGeneratorTest`  | published URL inventory and XML generation                            |
 
-Coverage is still thin for full response-header behavior and end-to-end web-server execution. Add focused tests when those areas change.
+Coverage is still thin for end-to-end web-server execution; the suite exercises the kernel in-process instead. Add focused tests when that area changes.
 
 ## Why not PHPUnit here?
 

@@ -55,13 +55,15 @@ php tests/run.php
 The suite uses standalone PHP test scripts and does not require PHPUnit,
 Composer, a database, or network access. See [docs/testing.md](docs/testing.md).
 
-## Architecture
+## Documentation
 
-See:
-
-- [docs/architecture.md](docs/architecture.md)
-- [docs/downstream-development.md](docs/downstream-development.md)
-- [docs/testing.md](docs/testing.md)
+- [docs/architecture.md](docs/architecture.md) — design principles and layers
+- [plugins/README.md](plugins/README.md) — writing plugins: manifest, hooks, routes, views
+- [docs/content-authoring.md](docs/content-authoring.md) — pages, resources, frontmatter, Markdown
+- [themes/README.md](themes/README.md) — writing themes: overrides, assets, template data
+- [docs/deployment.md](docs/deployment.md) — running a site in production
+- [docs/downstream-development.md](docs/downstream-development.md) — the upstream/downstream contract
+- [docs/testing.md](docs/testing.md) — test conventions
 
 ## License
 

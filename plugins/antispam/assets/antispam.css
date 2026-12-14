@@ -1,0 +1,16 @@
+/* Antispam plugin default presentation. */
+
+/*
+ * The honeypot field is invisible to human visitors but present in the markup
+ * that bots parse. Hiding lives in a stylesheet because the content security
+ * policy forbids inline styles. Using clipping rather than display:none keeps
+ * the field visible to the naive form-fillers it exists to catch.
+ */
+.pk-as-hp {
+    position: absolute;
+    left: -10000px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}

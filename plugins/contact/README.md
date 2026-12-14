@@ -7,34 +7,29 @@ The `contact` plugin provides the public contact page at `?page=contact` in the 
 Enable the plugin in `config/pagekitchen.conf.php`:
 
 ```php
-'plugins' => ['enabled' => ['contact']],
+'plugins' => ['enabled' => ['contact', 'antispam']],
 ```
 
-Configure delivery in the same file:
+The antispam plugin is not required — the form works without it — but it is
+the difference between a contact form and a spam magnet. Everything the form
+does not protect is unprotected: there is no fallback token check, no
+throttle, nothing. Do not run a production form without it.
+
+Configure delivery by copying `config.example.php` to
+`config/plugins/contact.conf.php` and editing it:
 
 ```php
-'contact' => [
+return [
     'recipient' => 'contact@example.com',
     'transport' => 'mail',
     'from' => '',
     'spool' => 'data/contact-mail',
-],
+];
 ```
 
 ## Navigation entry
 
-The plugin appends its page to the main navigation automatically — a contact form nobody can find is not a feature. The entry is labeled `Contact` by default, appears last, and is never duplicated when the configured navigation already points at the contact path.
-
-`contact.navigation_label` renames the entry:
-
-```php
-'contact' => [
-    // ...
-    'navigation_label' => 'Write to us',
-],
-```
-
-Set the label to an empty string to disable the automatic entry, for example when the site places its own contact link elsewhere in the navigation order.
+The plugin appends its page to the main navigation automatically — a contact form nobody can find is not a feature. The entry is labeled `Contact` by default, appears last, and is never duplicated when the configured navigation already points at the contact path. `navigation_label` renames the entry, and an empty label disables it for sites that place their own contact link elsewhere in the navigation order.
 
 ## Transports
 
@@ -43,8 +38,19 @@ Set the label to an empty string to disable the automatic entry, for example whe
 
 `recipient` must be a valid email address. `from` may be empty; the plugin then derives a simple `no-reply` address from `site.base_url`.
 
-## Security behavior
+## Spam protection
 
-The form uses a session-backed CSRF token. Sessions are started only when the contact form is used; the static core still does not require sessions. Successful submissions redirect back to the form with a flash message so refreshing the browser does not send the message again.
+Protection is deliberately not part of this plugin. The controller fires the
+`antispam.*` hook contract at the three decision points — protection fields
+in the form, a pre-validation gate on every POST, and a post-validation
+content screen — and honors the verdicts. When the antispam plugin is
+enabled it answers those hooks with its layered defense; when nothing does,
+the filters pass their defaults through and the form works unprotected. The
+contract and the layers are documented in `plugins/antispam/README.md`.
 
-A hidden honeypot field accepts normal-looking bot submissions without delivering them. User input is validated server-side, single-line header fields cannot contain CR/LF characters, and the visitor's address is used only as `Reply-To`, never as `From`.
+What remains here is what belongs to the form itself: server-side validation,
+single-line header fields that cannot carry CR/LF characters, the visitor's
+address used only as `Reply-To` and never as `From`, and a session flash
+message after successful delivery so a browser refresh cannot silently send
+the same message again. Sessions are started only when the contact form is
+used; the static core still does not require sessions.

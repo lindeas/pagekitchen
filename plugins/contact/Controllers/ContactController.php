@@ -5,8 +5,8 @@ namespace PageKitchen\Plugins\Contact\Controllers;
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
+use PageKitchen\Plugins\Contact\Services\ContactFlash;
 use PageKitchen\Plugins\Contact\Services\ContactMailer;
-use PageKitchen\Plugins\Contact\Services\ContactSecurity;
 
 /**
  * Contact form controller.
@@ -15,6 +15,13 @@ use PageKitchen\Plugins\Contact\Services\ContactSecurity;
  * URL for GET and POST. Successful submissions redirect back to the form with
  * a session flash message so a browser refresh cannot silently send the same
  * message again.
+ *
+ * Spam protection is deliberately not implemented here. The controller fires
+ * the `antispam.*` hook contract at the three decision points — form fields,
+ * pre-validation gate, post-validation screen — and honors the verdicts.
+ * When no antispam plugin is enabled the filters pass their defaults through
+ * and the form works unprotected; the plugin README says why production
+ * deployments should not accept that.
  */
 
 final class ContactController
@@ -32,83 +39,76 @@ final class ContactController
 
     private function show(): Response
     {
-        $security = $this->security();
-        $flash = $security->consumeFlash();
-        return $this->render(
-            200,
-            $flash['type'],
-            $flash['message'],
-            [],
-            $this->emptyValues(),
-            $security->token()
-        );
+        $flash = ContactFlash::consume();
+        return $this->render(200, $flash['type'], $flash['message'], [], $this->emptyValues());
     }
 
     private function submit(): Response
     {
-        $security = $this->security();
         $request = $this->kernel->request();
         $post = $request?->post ?? [];
         $values = $this->readValues($post);
 
-        if (!$security->validToken($post['csrf_token'] ?? null)) {
-            return $this->render(
-                403,
-                'error',
-                'The form security token is invalid. Please try again.',
-                [],
-                $values,
-                $security->token()
-            );
-        }
-
-        // The honeypot is invisible to normal visitors. A filled value is
-        // treated as a bot submission: report success without delivering mail.
-        if ($values['website'] !== '') {
-            $security->flash('success', 'Your message has been sent. We will get back to you soon.');
+        // The pre-validation gate comes before anything is even looked at.
+        // A `drop` verdict means a definite bot: pretend success and deliver
+        // nothing, so the bot learns nothing.
+        $gate = pk_apply_filter('antispam.gate', ['verdict' => 'pass'], [
+            'kernel' => $this->kernel,
+            'form' => 'contact',
+            'post' => $post,
+        ]);
+        if (($gate['verdict'] ?? 'pass') === 'drop') {
+            ContactFlash::set('success', 'Your message has been sent. We will get back to you soon.');
             return $this->redirectToContact();
         }
-        unset($values['website']);
+        if (($gate['verdict'] ?? 'pass') !== 'pass') {
+            return $this->render(
+                (int)($gate['status'] ?? 403),
+                'error',
+                (string)($gate['message'] ?? 'The submission was rejected. Please try again.'),
+                [],
+                $values
+            );
+        }
 
         $errors = $this->validate($values);
         if ($errors !== []) {
+            return $this->render(422, 'error', 'Please correct the highlighted fields and try again.', $errors, $values);
+        }
+
+        // Content screening runs after validation: scoring input that fails
+        // validation anyway would be wasted work.
+        $screen = pk_apply_filter('antispam.screen', ['verdict' => 'pass'], [
+            'kernel' => $this->kernel,
+            'form' => 'contact',
+            'post' => $post,
+            'values' => $values,
+            'content_field' => 'message',
+        ]);
+        if (($screen['verdict'] ?? 'pass') !== 'pass') {
             return $this->render(
-                422,
+                (int)($screen['status'] ?? 403),
                 'error',
-                'Please correct the highlighted fields and try again.',
-                $errors,
-                $values,
-                $security->token()
+                (string)($screen['message'] ?? 'The submission was rejected. Please try again.'),
+                [],
+                $values
             );
         }
 
+        $config = (array)$this->kernel->config()->get('contact', []);
         $mailer = new ContactMailer(
             $this->kernel->root(),
-            (array)$this->kernel->config()->get('contact', []),
+            $config,
             (array)$this->kernel->config()->get('site', [])
         );
         if (!$mailer->isConfigured()) {
-            return $this->render(
-                500,
-                'error',
-                'Contact delivery is not configured. Please try again later.',
-                [],
-                $values,
-                $security->token()
-            );
+            return $this->render(500, 'error', 'Contact delivery is not configured. Please try again later.', [], $values);
         }
         if (!$mailer->send($values)) {
-            return $this->render(
-                500,
-                'error',
-                'Your message could not be sent. Please try again later.',
-                [],
-                $values,
-                $security->token()
-            );
+            return $this->render(500, 'error', 'Your message could not be sent. Please try again later.', [], $values);
         }
 
-        $security->flash('success', 'Your message has been sent. We will get back to you soon.');
+        ContactFlash::set('success', 'Your message has been sent. We will get back to you soon.');
         return $this->redirectToContact();
     }
 
@@ -146,7 +146,6 @@ final class ContactController
             'email' => $this->singleLine($post['email'] ?? ''),
             'subject' => $this->singleLine($post['subject'] ?? ''),
             'message' => $this->text($post['message'] ?? ''),
-            'website' => $this->singleLine($post['website'] ?? ''),
         ];
     }
 
@@ -170,28 +169,26 @@ final class ContactController
         return function_exists('mb_strlen') ? mb_strlen($value) : strlen($value);
     }
 
-    private function security(): ContactSecurity
-    {
-        $server = $this->kernel->request()?->server ?? [];
-        $https = strtolower((string)($server['HTTPS'] ?? ''));
-        $basePath = trim((string)($this->kernel->request()?->basePath ?? ''), '/');
-        $cookiePath = $basePath === '' ? '/' : '/' . $basePath;
-        return new ContactSecurity(in_array($https, ['on', '1', 'true'], true), $cookiePath);
-    }
-
     private function redirectToContact(): Response
     {
         return new Response('', 303, ['Location' => $this->kernel->urlFor('contact')] + $this->kernel->securityHeaders());
     }
 
-    private function render(int $status, string $noticeType, string $notice, array $errors, array $values, string $csrfToken): Response
+    private function render(int $status, string $noticeType, string $notice, array $errors, array $values): Response
     {
+        // Protection fields come from whatever implements the antispam hook
+        // contract — a fresh nonce per render included. With no listener the
+        // filter passes the empty default through and the form renders plain.
+        $protectionFields = pk_apply_filter('antispam.fields', '', [
+            'kernel' => $this->kernel,
+            'form' => 'contact',
+        ]);
         $content = $this->renderPluginView('form', [
             'notice_type' => $noticeType,
             'notice' => $notice,
             'errors' => $errors,
             'values' => $values,
-            'csrf_token' => $csrfToken,
+            'protection_fields' => is_string($protectionFields) ? $protectionFields : '',
             'url_for' => fn(string $path = ''): string => $this->kernel->urlFor($path),
         ]);
         $body = $this->kernel->view()->renderPartial('layouts/base', [

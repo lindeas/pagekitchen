@@ -5,8 +5,11 @@ declare(strict_types=1);
  * Contact plugin end-to-end tests.
  *
  * Covers the complete public flow without needing real email infrastructure:
- * form rendering, CSRF rejection, validation, honeypot behavior, file-spool
- * delivery, flash output after redirect, and disabled-plugin isolation.
+ * form rendering, validation, delivery, flash output after redirect, the
+ * navigation entry, and disabled-plugin isolation. Spam protection is covered
+ * as integration through the real hook contract with the antispam plugin
+ * enabled — including the honest inverse: with antispam disabled the form
+ * works and delivers unprotected.
  *
  * Run: php tests/ContactPluginTest.php
  */
@@ -39,19 +42,27 @@ function ok(bool $condition, string $name): void
     }
 }
 
-function makeContactApp(bool $pluginEnabled, string $spool, ?string $navigationLabel = null, bool $navigationHasContact = false): string
+function makeContactApp(bool $contactEnabled, string $spool, ?string $navigationLabel = null, bool $navigationHasContact = false, array $antispamExtra = [], bool $antispamEnabled = true): string
 {
     $root = sys_get_temp_dir() . '/pk-contact-test-' . getmypid() . '-' . uniqid();
     pk_test_register_cleanup($root);
-    mkdir($root . '/config', 0777, true);
+    mkdir($root . '/config/plugins', 0777, true);
     mkdir($root . '/content/pages', 0777, true);
     mkdir($root . '/app/Views/layouts', 0777, true);
     mkdir($root . '/app/Views/pages', 0777, true);
     mkdir($root . '/app/Views/errors', 0777, true);
     mkdir($root . '/plugins', 0777, true);
     symlink(dirname(__DIR__) . '/plugins/contact', $root . '/plugins/contact');
+    symlink(dirname(__DIR__) . '/plugins/antispam', $root . '/plugins/antispam');
 
-    $enabled = $pluginEnabled ? "['contact']" : '[]';
+    $enabledList = [];
+    if ($contactEnabled) {
+        $enabledList[] = "'contact'";
+    }
+    if ($antispamEnabled) {
+        $enabledList[] = "'antispam'";
+    }
+    $enabled = '[' . implode(', ', $enabledList) . ']';
     // A null label leaves the key absent so the plugin default applies; any
     // string — including the empty one — is written into the fixture config.
     $labelLine = $navigationLabel === null ? '' : "\n        'navigation_label' => '{$navigationLabel}',";
@@ -74,6 +85,21 @@ return [
     'plugins' => ['enabled' => {$enabled}],
 ];
 PHP);
+    // The antispam section lives in the plugin-owned configuration file —
+    // the fixture exercises the real per-plugin config mechanism rather than
+    // a legacy section in the main file. Test submissions are instant and
+    // numerous, so the fixture drops the fill-time floor and the volume caps
+    // unless a scenario overrides them through $antispamExtra.
+    $antispamExtra += ['min_fill_seconds' => 0, 'rate_limit_per_ip' => 0, 'rate_limit_global' => 0];
+    $extraLines = '';
+    foreach ($antispamExtra as $key => $value) {
+        $extraLines .= "\n    '{$key}' => " . var_export($value, true) . ',';
+    }
+    file_put_contents($root . '/config/plugins/antispam.conf.php', <<<PHP
+<?php
+return [{$extraLines}
+];
+PHP);
     file_put_contents($root . '/config/routes.php', <<<'PHP'
 <?php
 use PageKitchen\Controllers\PageController;
@@ -91,28 +117,61 @@ PHP);
     return $root;
 }
 
+/** Fetch the form and pull a fresh nonce out of its markup. */
+function freshContactToken(Kernel $kernel): string
+{
+    $response = $kernel->handle(new Request('GET', '/contact', [], [], []));
+    preg_match('/name="as_token" value="([^"]+)"/', $response->body(), $match);
+    return $match[1] ?? '';
+}
+
+function validContactPost(string $token): array
+{
+    return [
+        'as_token' => $token,
+        'name' => 'Example Person',
+        'email' => 'person@example.test',
+        'subject' => 'Hello there',
+        'message' => "This is a test message.\nIt has two lines.",
+    ];
+}
+
 $_SERVER['SCRIPT_NAME'] = '/index.php';
 $spool = sys_get_temp_dir() . '/pk-contact-spool-' . getmypid() . '-' . uniqid();
 pk_test_register_cleanup($spool);
+
+// The unprotected scenario must run before the first antispam-enabled kernel
+// boots in this process: hook registrations are process-global state, so once
+// an antispam kernel has booted its filters answer every later kernel too.
+// It uses its own spool so later delivery counts are unaffected.
+$spoolUnprotected = sys_get_temp_dir() . '/pk-contact-spool-open-' . getmypid() . '-' . uniqid();
+pk_test_register_cleanup($spoolUnprotected);
+$unprotectedKernel = Kernel::boot(makeContactApp(true, $spoolUnprotected, null, false, [], false));
+$response = $unprotectedKernel->handle(new Request('GET', '/contact', [], [], []));
+ok($response->status() === 200, 'unprotected form still renders');
+ok(!str_contains($response->body(), 'as_token'), 'unprotected form carries no protection fields');
+$response = $unprotectedKernel->handle(new Request('POST', '/contact', [], validContactPost(''), []));
+ok($response->status() === 303, 'unprotected submission delivers without any token');
+ok(count(glob($spoolUnprotected . '/*.txt') ?: []) === 1, 'unprotected message reaches the spool');
+
 $root = makeContactApp(true, $spool);
 $kernel = Kernel::boot($root);
 
 $response = $kernel->handle(new Request('GET', '/contact', [], [], []));
 ok($response->status() === 200, 'contact plugin serves the form');
 ok(str_contains($response->body(), 'class="stacked-form"'), 'contact form renders');
-ok(str_contains($response->body(), 'name="csrf_token"'), 'form includes a CSRF token');
-preg_match('/name="csrf_token" value="([^"]+)"/', $response->body(), $tokenMatch);
+ok(str_contains($response->body(), 'name="as_token"'), 'form includes the protection nonce field');
+ok(str_contains($response->body(), 'name="website"'), 'form includes the honeypot field');
+preg_match('/name="as_token" value="([^"]+)"/', $response->body(), $tokenMatch);
 $token = $tokenMatch[1] ?? '';
-ok($token !== '', 'CSRF token can be read from the rendered form');
+ok($token !== '', 'nonce can be read from the rendered form');
 
-$validPost = [
-    'csrf_token' => $token,
-    'name' => 'Example Person',
-    'email' => 'person@example.test',
-    'subject' => 'Hello there',
-    'message' => "This is a test message.\nIt has two lines.",
-];
-$response = $kernel->handle(new Request('POST', '/contact', [], $validPost, []));
+$secondToken = freshContactToken($kernel);
+ok($secondToken !== '' && $secondToken !== $token, 'every rendered form carries a fresh nonce');
+
+// The first nonce stays valid after later renders: the session pool covers
+// visitors with several open tabs.
+$response = $kernel->handle(new Request('POST', '/contact', [], validContactPost($token), []));
 ok($response->status() === 303, 'valid submission redirects after delivery');
 ok(($response->headers()['Location'] ?? '') === '/?page=contact', 'valid submission redirects back to contact');
 $files = glob($spool . '/*.txt') ?: [];
@@ -126,41 +185,130 @@ ok(str_contains($spooled, 'This is a test message.'), 'spooled message includes 
 $response = $kernel->handle(new Request('GET', '/contact', [], [], []));
 ok(str_contains($response->body(), 'Your message has been sent.'), 'success flash renders after redirect');
 
-$invalidPost = $validPost;
+// Replay: the nonce above was consumed by the successful submission, so the
+// classic bot pattern — capture once, submit many times — dies here.
+$response = $kernel->handle(new Request('POST', '/contact', [], validContactPost($token), []));
+ok($response->status() === 403, 'replayed nonce is rejected');
+ok(str_contains($response->body(), 'security token is invalid'), 'replay renders the invalid-token message');
+$files = glob($spool . '/*.txt') ?: [];
+ok(count($files) === 1, 'replayed submission is not delivered');
+
+$invalidPost = validContactPost(freshContactToken($kernel));
 $invalidPost['email'] = 'not-an-email';
 $response = $kernel->handle(new Request('POST', '/contact', [], $invalidPost, []));
 ok($response->status() === 422, 'invalid email is rejected');
 ok(str_contains($response->body(), 'Please enter a valid email address.'), 'validation error renders');
 ok(str_contains($response->body(), 'value="Example Person"'), 'valid entered fields are preserved');
 
-$missingTokenPost = $validPost;
-unset($missingTokenPost['csrf_token']);
+$missingTokenPost = validContactPost('');
+unset($missingTokenPost['as_token']);
 $response = $kernel->handle(new Request('POST', '/contact', [], $missingTokenPost, []));
-ok($response->status() === 403, 'missing CSRF token is rejected');
+ok($response->status() === 403, 'missing nonce is rejected');
 
-$honeypotPost = $validPost;
+$forgedPost = validContactPost(bin2hex(random_bytes(32)));
+$response = $kernel->handle(new Request('POST', '/contact', [], $forgedPost, []));
+ok($response->status() === 403, 'forged nonce is rejected');
+
+$honeypotPost = validContactPost(freshContactToken($kernel));
 $honeypotPost['website'] = 'spam.example';
 $response = $kernel->handle(new Request('POST', '/contact', [], $honeypotPost, []));
 ok($response->status() === 303, 'honeypot submission receives a normal redirect');
 $files = glob($spool . '/*.txt') ?: [];
 ok(count($files) === 1, 'honeypot submission is not delivered');
 
-$injectionPost = $validPost;
+$injectionPost = validContactPost(freshContactToken($kernel));
 $injectionPost['subject'] = "Hello\r\nX-Injected: yes";
 $response = $kernel->handle(new Request('POST', '/contact', [], $injectionPost, []));
 ok($response->status() === 303, 'multiline subject input is accepted only after normalization');
-$files = glob($spool . '/*.txt') ?: [];
-sort($files);
-ok(count($files) === 2, 'normalized submission is delivered');
-$injectedSpool = (string)file_get_contents(end($files));
-ok(!str_contains($injectedSpool, "\nX-Injected:"), 'subject cannot inject a new email header');
+// Normalization flattens CR/LF into spaces, so the input text survives in
+// the subject but can never become a header line of its own.
+$injected = false;
+foreach (glob($spool . '/*.txt') ?: [] as $spoolFile) {
+    $injected = $injected || (bool)preg_match('/^X-Injected/m', (string)file_get_contents($spoolFile));
+}
+ok(!$injected, 'CRLF in the subject cannot inject headers');
+
+// Content scoring end-to-end: a link-drop spam shape is rejected honestly,
+// never delivered, and visible in the quarantine with its reason codes.
+$spoolCount = count(glob($spool . '/*.txt') ?: []);
+$spamPost = validContactPost(freshContactToken($kernel));
+$spamPost['message'] = "Check https://spam1.example and https://spam2.example or www.spam3.example now";
+$response = $kernel->handle(new Request('POST', '/contact', [], $spamPost, []));
+ok($response->status() === 422, 'spam-shaped submission is rejected');
+ok(str_contains($response->body(), 'looks like spam'), 'spam rejection is honest about the reason');
+ok(count(glob($spool . '/*.txt') ?: []) === $spoolCount, 'spam-shaped submission is not delivered');
+$quarantineFile = $root . '/data/antispam-quarantine.log';
+ok(is_file($quarantineFile), 'quarantine log is written');
+$quarantined = (string)file_get_contents($quarantineFile);
+ok(str_contains($quarantined, 'content_links:3'), 'quarantine entry carries the scoring reason codes');
+ok(str_contains($quarantined, 'spam1.example'), 'quarantine entry preserves the content for review');
+
+// Borderline content passes: one link in a genuine message is normal human
+// behavior and must not be punished.
+$borderlinePost = validContactPost(freshContactToken($kernel));
+$borderlinePost['message'] = 'I read https://example.test/article and would like a quote for the same setup.';
+$spoolCount = count(glob($spool . '/*.txt') ?: []);
+$response = $kernel->handle(new Request('POST', '/contact', [], $borderlinePost, []));
+ok($response->status() === 303, 'single-link genuine message is delivered');
+ok(count(glob($spool . '/*.txt') ?: []) === $spoolCount + 1, 'single-link message reaches the spool');
+
+// The honeypot discard is quarantined as well: nothing evaporates silently.
+$before = is_file($quarantineFile) ? count(file($quarantineFile)) : 0;
+$hpPost = validContactPost(freshContactToken($kernel));
+$hpPost['website'] = 'spam.example';
+$kernel->handle(new Request('POST', '/contact', [], $hpPost, []));
+$after = is_file($quarantineFile) ? count(file($quarantineFile)) : 0;
+ok($after === $before + 1, 'honeypot submission lands in the quarantine log');
+ok(str_contains((string)file_get_contents($quarantineFile), 'honeypot'), 'honeypot entry names its reason');
+
+// Scoring can be disabled for sites whose genuine mail trips it.
+$noScoreKernel = Kernel::boot(makeContactApp(true, $spool, null, false, ['spam_score_threshold' => 0]));
+$spoolCount = count(glob($spool . '/*.txt') ?: []);
+$spammyPost = validContactPost(freshContactToken($noScoreKernel));
+$spammyPost['message'] = 'We actually sell crypto casino backlinks: https://a.example https://b.example https://c.example';
+$response = $noScoreKernel->handle(new Request('POST', '/contact', [], $spammyPost, []));
+ok($response->status() === 303, 'zero scoring threshold disables rejection');
+ok(count(glob($spool . '/*.txt') ?: []) === $spoolCount + 1, 'spam-shaped message is delivered when scoring is off');
+
+// Throttling end-to-end: a capped kernel rejects excess attempts with 429,
+// and rejected attempts burn budget exactly like successful ones.
+$throttledRoot = makeContactApp(true, $spool, null, false, ['rate_limit_per_ip' => 2]);
+$throttledKernel = Kernel::boot($throttledRoot);
+$server = ['REMOTE_ADDR' => '10.9.9.9'];
+$kernel_request = static fn(array $post): Request => new Request('POST', '/contact', [], $post, $server);
+$response = $throttledKernel->handle($kernel_request(validContactPost(freshContactToken($throttledKernel))));
+ok($response->status() === 303, 'throttle: first attempt passes');
+// Two rejected attempts burn the same budget as good ones — nonce-less posts
+// count, or probing would be free.
+$response = $throttledKernel->handle($kernel_request(['name' => 'x']));
+ok($response->status() === 403, 'throttle: nonce-less attempt is rejected');
+$response = $throttledKernel->handle($kernel_request(validContactPost(freshContactToken($throttledKernel))));
+ok($response->status() === 429, 'throttle: the cap rejects excess attempts with 429');
+ok(str_contains($response->body(), 'Too many messages'), 'throttle: the 429 page is honest about the reason');
+
+// Captcha integration: an enabled kernel renders the widget and widens the
+// content security policy for exactly the provider's domains.
+$captchaKernel = Kernel::boot(makeContactApp(true, $spool, null, false, [
+    'captcha' => ['provider' => 'turnstile', 'site_key' => 'test-site-key', 'secret_key' => 'test-secret'],
+]));
+$response = $captchaKernel->handle(new Request('GET', '/contact', [], [], []));
+ok(str_contains($response->body(), 'class="cf-turnstile"'), 'captcha widget renders when enabled');
+ok(str_contains($response->body(), 'data-sitekey="test-site-key"'), 'captcha widget carries the site key');
+$csp = $response->headers()['Content-Security-Policy'] ?? '';
+ok(str_contains($csp, 'script-src challenges.cloudflare.com'), 'CSP allows the provider script domain');
+ok(str_contains($csp, 'frame-src challenges.cloudflare.com'), 'CSP allows the provider frame domain');
+
+$response = $kernel->handle(new Request('GET', '/contact', [], [], []));
+ok(!str_contains($response->body(), 'cf-turnstile'), 'no widget renders when captcha is disabled');
+$csp = $response->headers()['Content-Security-Policy'] ?? '';
+ok(!str_contains($csp, 'cloudflare'), 'CSP stays tight when captcha is disabled');
 
 $publicSpoolMailer = new ContactMailer($root, [
     'recipient' => 'contact@example.test',
     'transport' => 'file',
     'spool' => 'data/../public_html/contact-mail',
 ], ['name' => 'Fixture', 'base_url' => 'http://localhost']);
-ok(!$publicSpoolMailer->send($validPost), 'file transport refuses a public spool path');
+ok(!$publicSpoolMailer->send(validContactPost('')), 'file transport refuses a public spool path');
 
 $response = $kernel->handle(new Request('GET', '/contact/extra', [], [], []));
 ok($response->status() === 404, 'unknown contact action is not found');
