@@ -137,7 +137,15 @@ $homeHtml = $view->renderPartial('layouts/base', [
     'title' => 'PageKitchen',
     'meta' => ['slug' => 'home', 'description' => 'Home description.'],
 ]);
-ok(str_contains($homeHtml, '<title>Example &lt;Site&gt;</title>'), 'homepage title uses configured site name');
+ok(str_contains($homeHtml, '<title>Example &lt;Site&gt; — A test site.</title>'), 'homepage title joins the slogan when nothing else accompanies the site name');
+
+$noSloganHomeHtml = $view->renderPartial('layouts/base', [
+    'content' => '<main>Home</main>',
+    'title' => 'Home',
+    'site' => ['name' => 'Plain Site', 'slogan' => ''],
+    'meta' => ['slug' => 'home', 'description' => 'Home description.'],
+]);
+ok(str_contains($noSloganHomeHtml, '<title>Plain Site</title>'), 'bare site-name title stays bare when no slogan is configured');
 
 $seoTitleHtml = $view->renderPartial('layouts/base', [
     'content' => '<main>Custom</main>',

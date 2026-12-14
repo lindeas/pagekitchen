@@ -40,6 +40,12 @@ single-line scalar values exist; richer YAML is deliberately out of scope.
 Drafts are honest: a non-`published` page does not render, does not appear in
 the resources index, and does not enter the sitemap.
 
+The document `<title>` combines the page title with the site name as
+`Page title — Site name`. The exception is a title of just the bare site
+name — normally the homepage, which is too thin for search results and
+browser tabs on its own: then the slogan joins it as `Site name — Slogan`,
+or the title stays the plain site name when no slogan is configured.
+
 ## The single-H1 rule
 
 The page template renders the frontmatter `title` as the document's only

@@ -41,9 +41,14 @@ if ($seoTitle === '' && ($meta['slug'] ?? '') === 'home') {
     $seoTitle = $siteName;
 }
 $titleText = $seoTitle !== '' ? $seoTitle : trim((string)($title ?? ''));
-$fullTitle = $titleText === '' || $titleText === $siteName
-    ? $siteName
-    : $titleText . ' — ' . $siteName;
+if ($titleText !== '' && $titleText !== $siteName) {
+    $fullTitle = $titleText . ' — ' . $siteName;
+} else {
+    // A title of just the bare site name — normally the homepage — is too
+    // thin for search results and browser tabs, so the slogan joins it when
+    // one is configured. Any other title already carries its own context.
+    $fullTitle = trim($siteSlogan) !== '' ? $siteName . ' — ' . trim($siteSlogan) : $siteName;
+}
 $description = trim((string)($meta['description'] ?? ''));
 if ($description === '') {
     $description = $siteSlogan;
