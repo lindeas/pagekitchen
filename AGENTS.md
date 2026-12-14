@@ -37,3 +37,10 @@
 - File editing workflow: use the dedicated read/edit/write tools for source changes so diffs remain visible; use shell commands primarily for verification, tests, and inspection.
 - Template indentation: HTML structure uses four-space steps. PHP-only logic keeps normal PHP indentation, but PHP control tags embedded in HTML output start at column 0 when indenting them would distort the HTML structure.
 - Markdown table style: doc tables are for humans, not data dumps. Columns are padded and aligned in the source — each column one consistent width, the separator row of dashes matching that width — so the raw markdown reads like the rendered table. One logical row is one line, cells are short phrases, the whole table stays at or under about 100 characters wide, and anything needing explanation goes in prose under the table rather than inside a cell. Touching any cell, row, or header of a table obligates restyling that whole table in the same edit.
+
+## Downstream product rules
+
+These rules bind when working in a downstream product repository — a copy of this engine with product content — not in this upstream repository. They live upstream so every product inherits them through the sync; a downstream repository must never maintain its own additions to this file, because local additions to an upstream-owned file conflict on every sync.
+
+- In a downstream repository, never run sync or copy scripts (`<product>-sync.sh`, `<product>-sync-local.sh`, `<product>-overlay-core.sh`, `sync-upstream.sh`) and never copy upstream files into the working tree by hand. Nothing that adds, modifies, or mixes files in the working tree may run on the agent's own initiative. The documented update procedure in the product's sync documentation is followed strictly, every time. The only exception is an explicit order from the user in the current conversation.
+- Custom documentation files added in a downstream repository must carry the product prefix (for example `docs/mysite-image-sources.md` in a product called mysite) so product-specific files are immediately recognizable among upstream-synced content.
