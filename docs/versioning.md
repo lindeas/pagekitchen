@@ -83,25 +83,57 @@ numbers mean less.
 # 1. Everything for the release is committed; the tree is clean.
 git status
 
-# 2. Verify the exact commit being tagged.
+# 2. Write the CHANGELOG.md section for the new version at the top of the
+#    file — heading with the version and the release date, entries grouped
+#    as Added / Fixed / Changed / Breaking — and commit it. The tagged
+#    commit must contain its own changelog entry — never tag first and
+#    document after. The release assessment is the raw material.
+git add CHANGELOG.md && git commit -m "changelog for the release"
+
+# 3. Verify the exact commit being tagged.
 php tests/run.php
 find app plugins public_html scripts tests config -name '*.php' -print0 | xargs -0 -n1 php -l
 
-# 3. Tag the release. The annotation is one line naming the release;
+# 4. Tag the release. The annotation is one line naming the release;
 #    for minor releases it names the new capability.
 git tag -a v0.0.2 -m "v0.0.2 — short summary"
 
-# 4. Push the branch and the tag together.
+# 5. Push the branch and the tag together.
 git push origin main --tags
 
-# 5. Create the GitHub release for the tag. The notes list what changed
-#    in plain language, grouped as: added, fixed, changed, breaking.
+# 6. Create the GitHub release for the tag, copying the changelog section
+#    as the notes.
 ```
 
-Release notes are written for operators and downstream maintainers, not as
-a commit log: what changed in behavior, what needs configuration attention,
-what downstream must do when updating. Patch releases with only internal
-changes say so in one sentence rather than inventing detail.
+`CHANGELOG.md` lives at the repository root and is the changelog's only
+home — the GitHub release notes mirror it, never the other way around.
+Entries are written for operators and downstream maintainers, not as a
+commit log: what changed in behavior, what needs configuration attention,
+what downstream must do when updating. They are written at release time
+only, never per commit — the conservative cadence keeps batches small
+enough to write in one sitting, and a permanent "unreleased" section would
+only invite per-commit noise. Patch releases with only internal changes say
+so in one sentence rather than inventing detail.
+
+## Where the version lives
+
+The git tag is the single source of truth. Nowhere else:
+
+- **Not hardcoded in the README.** A literal number there goes stale or
+  demands a version-bump commit before every tag — and then the tagged
+  commit is not even the one carrying its own number. If visibility on the
+  GitHub front page is wanted, use a badge that reads the latest tag
+  dynamically, never a literal. GitHub also shows the newest release
+  prominently in the repository sidebar on its own.
+- **Not in configuration.** Config is deployment-owned data; the version is
+  a property of the code. A config key would desynchronize the moment anyone
+  syncs code without editing config — and downstream copies would each
+  invent their own number.
+- **Not in code yet.** A `VERSION` constant earns its place only when a real
+  consumer exists — diagnostics output, an admin footer, a user-agent. Until
+  then it is a bump-ceremony with no reader. When a consumer appears, the
+  constant is introduced together with the rule for bumping it, and this
+  document is updated in the same change.
 
 ## What versions are not
 
