@@ -1,0 +1,3 @@
+# Keeps the plugin configuration directory present in fresh clones.
+# Live files here are <plugin>.conf.php copies of each plugin's config.example.php;
+# they are gitignored because they carry per-deployment settings and secrets.

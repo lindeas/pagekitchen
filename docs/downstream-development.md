@@ -15,6 +15,59 @@ A downstream repository may start as a clone or copy of PageKitchen so deploymen
 
 The full-copy model is allowed because it is easy to run. Its cost is discipline: upstream owns core files, and upstream wins every core conflict when a downstream copy is updated.
 
+## Setting up a new downstream site
+
+The exact command sequence, using `mysite` as the example product name. The product repository must exist on the git host first — create it empty, with no initial commit, or the first push meets unrelated history.
+
+```bash
+# 1. Clone upstream into a directory named after the product.
+git clone <pagekitchen-repo-url> mysite
+cd mysite
+
+# 2. Point the remotes the right way: upstream is the core, origin is the
+#    product repo. Shared history with upstream is what makes later merges
+#    work, so keep every commit — never reinitialize the repository.
+git remote rename origin upstream
+git remote add origin <product-repo-url>
+
+# 3. Create the local configuration. It is gitignored even downstream,
+#    because it carries per-deployment secrets and addresses.
+cp config/pagekitchen.conf.php.example config/pagekitchen.conf.php
+```
+
+Then edit `config/pagekitchen.conf.php` — at minimum the site name, slogan, and `base_url` — and replace the demo content in `content/` with the product's own pages. Optional pieces, as needed:
+
+```bash
+# Plugin configuration, one file per plugin, only for the plugins you enable.
+cp plugins/contact/config.example.php config/plugins/contact.conf.php
+cp plugins/antispam/config.example.php config/plugins/antispam.conf.php
+
+# The sync tooling, renamed after the deployment — the scripts derive the
+# product name from their file name, so the rename is functional, not cosmetic.
+cp docs/downstream-sync.sh.example mysite-sync.sh
+cp docs/downstream-sync-local.sh.example mysite-sync-local.sh
+cp docs/downstream-overlay-core.sh.example mysite-overlay-core.sh
+chmod +x mysite-sync.sh mysite-sync-local.sh mysite-overlay-core.sh
+cp docs/downstream-sync.md docs/mysite-sync.md
+```
+
+Edit `docs/mysite-sync.md` to replace the remote placeholders. Verify before the first push:
+
+```bash
+php tests/run.php
+php -S localhost:8000 -t public_html scripts/router.php   # then open http://localhost:8000
+```
+
+Commit the product changes and push everything — the full upstream history plus the product work:
+
+```bash
+git add -A
+git commit -m "Initial product setup"
+git push -u origin main
+```
+
+From here the routine is the documented sync: `docs/mysite-sync.md` and the scripts.
+
 ## Ownership boundary
 
 | Area                   | Owner      | Downstream rule                   |
