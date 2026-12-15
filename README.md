@@ -64,6 +64,7 @@ Composer, a database, or network access. See [docs/testing.md](docs/testing.md).
 - [docs/deployment.md](docs/deployment.md) — running a site in production
 - [docs/downstream-development.md](docs/downstream-development.md) — the upstream/downstream contract
 - [docs/testing.md](docs/testing.md) — test conventions
+- [docs/versioning.md](docs/versioning.md) — version scheme, bump rules, release procedure
 
 ## License
 
