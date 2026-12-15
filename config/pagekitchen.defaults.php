@@ -31,6 +31,9 @@ return [
         ['label' => 'Features', 'path' => 'features'],
         ['label' => 'Docs', 'path' => 'docs'],
         ['label' => 'Resources', 'path' => 'resources'],
+        // Points at the shipped contact content page; the contact plugin
+        // never duplicates a navigation entry that already leads there.
+        ['label' => 'Contact', 'path' => 'contact'],
     ],
     'footer_navigation' => [
         ['label' => 'Docs', 'path' => 'docs'],

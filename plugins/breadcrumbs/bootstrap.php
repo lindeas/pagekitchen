@@ -7,8 +7,10 @@
  * Builds a Home › … › page trail from the request path. Every rendered page
  * gets one — including top-level and plugin pages, so contact-like routes
  * still show "Home › Contact". Titles come from the content repository;
- * segments without a content item fall back to a humanized slug. Only the
- * homepage itself renders no trail, since it is the root of the hierarchy.
+ * segments without a content item fall back to a humanized slug. Plugin-owned
+ * paths always use the slug, because a plugin route shadows any content page
+ * at the same address and borrowing its title would mislabel the page. Only
+ * the homepage itself renders no trail, since it is the root of the hierarchy.
  * Core provides only the `layout.breadcrumbs` insertion point. The plugin
  * ships its own default presentation — a working feature must look complete
  * out of the box; themes only enhance it.
@@ -29,17 +31,24 @@ pk_register_filter('layout.breadcrumbs', static function (string $html, array $c
     }
 
     $path = trim($request->path, '/');
-    // The homepage and plugin routes have no content hierarchy to show.
+    // The homepage itself is the root of the hierarchy, so it shows no trail.
     if ($path === '') {
         return $html;
     }
+
+    // A plugin owns its whole first path segment, so every address below it
+    // is plugin-routed and no content item is ever reachable there. Consulting
+    // the repository anyway would borrow the title of a shadowed content page
+    // for a page the visitor is not actually looking at; the humanized slug
+    // is the honest label for plugin-owned trails.
+    $pluginOwned = \PageKitchen\Core\PluginRouteRegistry::match($path) !== null;
 
     $segments = explode('/', $path);
     $items = [];
     $cumulative = '';
     foreach ($segments as $index => $segment) {
         $cumulative = $cumulative === '' ? $segment : $cumulative . '/' . $segment;
-        $page = $kernel->content()->find($cumulative);
+        $page = $pluginOwned ? null : $kernel->content()->find($cumulative);
         $title = $page !== null
             ? trim((string)($page['meta']['title'] ?? ''))
             : '';

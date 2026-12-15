@@ -210,7 +210,11 @@ Routing precedence across the whole application: configured redirects first,
 exact routes second, registered plugin prefixes third, `{slug}` content
 placeholders last. A plugin prefix therefore beats a content page that
 happens to share its first segment — choose prefixes that cannot collide
-with the site's content.
+with the site's content. A deliberate collision is the one exception: a
+content page may sit at a plugin's address as the fallback shown while the
+plugin is disabled, the way the shipped `contact` page yields to the contact
+form. Extension features that read content by path — breadcrumbs, for one —
+treat plugin-owned addresses as content-free for exactly this reason.
 
 ## Views
 

@@ -2,6 +2,8 @@
 
 The `contact` plugin provides the public contact page at `?page=contact` in the default query route mode. It is optional and does not require a database or authentication.
 
+Plugin routes win over content pages, so a `content/pages/contact.md` file is safe to keep: it renders only while the plugin is disabled, and enabling the plugin takes the address over. The upstream demo content uses exactly that pattern — a signpost page that the form replaces.
+
 ## Enable it
 
 Enable the plugin in `config/pagekitchen.conf.php`:

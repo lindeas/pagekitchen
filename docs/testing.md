@@ -44,7 +44,7 @@ to simulate web-server state. Keep that simulation explicit in the test.
 |-------------------------|-----------------------------------------------------------------------|
 | `AntispamPluginTest`    | tokens, throttle, scorer, quarantine, captcha, pipeline, dependencies |
 | `AssetServingTest`      | routed assets, enabled plugins, traversal and source protection       |
-| `BreadcrumbsTest`       | trail building, slug fallback, stylesheet registration                |
+| `BreadcrumbsTest`       | trail building, slug fallback, plugin shadowing, stylesheets          |
 | `ContactPluginTest`     | contact form end-to-end, delivery, antispam contract integration      |
 | `ContentRepositoryTest` | frontmatter, nested content, path traversal refusal                   |
 | `ExtensionHooksTest`    | site, navigation, footer, license, social, and asset filters          |

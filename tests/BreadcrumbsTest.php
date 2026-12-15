@@ -6,14 +6,20 @@ declare(strict_types=1);
  *
  * Covers the trail building rules end to end through a real kernel: nested
  * pages produce linked crumbs with content titles, the current page is text
- * with aria-current, slug fallback applies when no content item exists, and
- * the homepage plus top-level pages render no trail at all.
+ * with aria-current, slug fallback applies when no content item exists, the
+ * homepage plus top-level pages render no trail at all, and a plugin-owned
+ * route never borrows the title of a content page it shadows.
  *
  * Run: php tests/BreadcrumbsTest.php
  */
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once __DIR__ . '/test-support.php';
+
+// Buffer all output so the contact plugin's session setup never runs into
+// "headers already sent": assertions echo long before the first contact
+// kernel boots, and PHP treats any output as sent headers even in CLI.
+ob_start();
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Request;
@@ -77,12 +83,66 @@ PHP);
     file_put_contents($root . '/app/Views/errors/404.php', 'missing');
 
     file_put_contents($root . '/content/pages/home.md', "---\ntitle: Home\n---\nWelcome.\n");
+    file_put_contents($root . '/content/pages/contact.md', "---\ntitle: Shadowed content title\n---\nReachable while no plugin owns the address.\n");
     file_put_contents($root . '/content/pages/services.md', "---\ntitle: Our services\n---\nIndex.\n");
     file_put_contents($root . '/content/pages/services/installation.md', "---\ntitle: Installation & setup\n---\nBody.\n");
     // No legal.md on purpose: the intermediate segment must fall back to a
     // humanized slug when no content item carries a title for it.
     mkdir($root . '/content/pages/legal', 0777, true);
     file_put_contents($root . '/content/pages/legal/privacy.md', "---\ntitle: Privacy policy\n---\nBody.\n");
+    return $root;
+}
+
+// Build the shadowing fixture: the contact plugin owns /contact while a
+// content page sits at the same address with a deliberately different title.
+// The trail must label the plugin page from the slug, never from the
+// unreachable content item. Contact needs its plugin configuration to boot.
+function makeShadowedContactApp(): string
+{
+    $root = sys_get_temp_dir() . '/pk-breadcrumbs-shadow-' . getmypid() . '-' . uniqid();
+    pk_test_register_cleanup($root);
+    mkdir($root . '/config/plugins', 0777, true);
+    mkdir($root . '/content/pages', 0777, true);
+    mkdir($root . '/app/Views/layouts', 0777, true);
+    mkdir($root . '/app/Views/pages', 0777, true);
+    mkdir($root . '/app/Views/errors', 0777, true);
+    mkdir($root . '/plugins', 0777, true);
+    symlink(dirname(__DIR__) . '/plugins/breadcrumbs', $root . '/plugins/breadcrumbs');
+    symlink(dirname(__DIR__) . '/plugins/contact', $root . '/plugins/contact');
+
+    file_put_contents($root . '/config/pagekitchen.defaults.php', <<<'PHP'
+<?php
+return [
+    'site' => ['name' => 'Fixture', 'slogan' => '', 'base_url' => 'http://localhost', 'language' => 'en'],
+    'theme' => 'base',
+    'routing' => ['mode' => 'query'],
+    'database' => ['enabled' => false],
+    'auth' => ['enabled' => false],
+    'plugins' => ['enabled' => ['breadcrumbs', 'contact']],
+];
+PHP);
+    file_put_contents($root . '/config/plugins/contact.conf.php', <<<'PHP'
+<?php
+return [
+    'recipient' => 'contact@example.test',
+    'transport' => 'file',
+    'from' => 'no-reply@example.test',
+    'spool' => sys_get_temp_dir() . '/pk-breadcrumbs-shadow-spool',
+];
+PHP);
+    file_put_contents($root . '/config/routes.php', <<<'PHP'
+<?php
+use PageKitchen\Controllers\PageController;
+return [
+    '/' => [PageController::class, 'home'],
+    '/{slug}' => [PageController::class, 'show'],
+];
+PHP);
+    file_put_contents($root . '/app/Views/layouts/base.php', '<?= $content ?>');
+    file_put_contents($root . '/app/Views/pages/page.php', '<?= $breadcrumbs ?? "" ?>page');
+    file_put_contents($root . '/app/Views/errors/404.php', 'missing');
+    file_put_contents($root . '/content/pages/home.md', "---\ntitle: Home\n---\nWelcome.\n");
+    file_put_contents($root . '/content/pages/contact.md', "---\ntitle: Shadowed content title\n---\nUnreachable body.\n");
     return $root;
 }
 
@@ -124,5 +184,18 @@ ok(str_contains($html, '>Legal</a>'), 'content-less intermediate segment falls b
 $html = requestPath($root, '/');
 ok(!str_contains($html, 'class="breadcrumbs"'), 'homepage renders no trail');
 
+// The control scenario must run before any contact-enabled kernel boots:
+// plugin route registration is process-global, so once the contact plugin
+// loads, its prefix stays owned for the rest of this process.
+$html = requestPath($root, '/contact');
+ok(str_contains($html, '<li aria-current="page">Shadowed content title</li>'), 'content-owned page keeps its content title in the trail');
+
+$rootShadow = makeShadowedContactApp();
+$html = requestPath($rootShadow, '/contact');
+ok(str_contains($html, 'class="breadcrumbs"'), 'plugin-owned page still renders a trail');
+ok(str_contains($html, '<li aria-current="page">Contact</li>'), 'plugin-owned trail label comes from the humanized slug');
+ok(!str_contains($html, 'Shadowed content title'), 'shadowed content title never leaks into the plugin page');
+
 echo "Results: {$passed} passed, {$failed} failed\n";
+ob_end_flush();
 exit($failed > 0 ? 1 : 0);
