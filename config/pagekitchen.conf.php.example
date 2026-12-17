@@ -63,6 +63,8 @@ return [
     ],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
+    // Optional capability switches; connection and service details live with
+    // the extension that provides them, not in this main file.
     'database' => ['enabled' => false],
     'auth' => ['enabled' => false],
     // Plugins carry their own configuration in `config/plugins/<name>.conf.php`.

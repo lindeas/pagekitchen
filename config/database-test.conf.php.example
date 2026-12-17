@@ -1,0 +1,17 @@
+<?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Optional machine-local access for the live database integration test.
+// Copy this file to database-test.conf.php and use only a disposable test
+// database. The real file is ignored by git because it contains local access
+// details. Environment variables documented in docs/testing.md may override
+// these values key by key.
+return [
+    'host' => '127.0.0.1',
+    'port' => 3306,
+    'name' => 'pagekitchen_test',
+    'user' => 'pagekitchen_test',
+    'password' => '',
+    'charset' => 'utf8mb4',
+    'collation' => 'utf8mb4_unicode_ci',
+];

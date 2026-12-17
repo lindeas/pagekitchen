@@ -48,10 +48,7 @@ final class Kernel
         $this->view->share('current_path', $request->path);
         $routes = require $this->root . '/config/routes.php';
         $redirects = is_file($this->root . '/config/redirects.php') ? require $this->root . '/config/redirects.php' : [];
-        $plugins = new PluginManager($this->root . '/plugins', $this->config);
-        $plugins->loadEnabled();
-        $this->plugins = $plugins;
-        Hooks::dispatch('kernel.plugins_loaded', ['manager' => $plugins]);
+        $this->loadPlugins();
 
         // Extension-facing values are shared only after plugins boot. That
         // ordering lets enabled plugins adjust navigation and select their
@@ -122,9 +119,33 @@ final class Kernel
         return $router->dispatch($request, $this);
     }
 
+    /**
+     * Load this kernel's plugins once and return their manager.
+     *
+     * Web requests call this during `handle()`. CLI tooling — migration
+     * runners, maintenance scripts — must call it explicitly before using
+     * plugin-provided services, because plugin bootstrap files are what
+     * register those services' hooks. Loading is memoized per kernel:
+     * bootstrap files are registration-only by contract, so loading early
+     * must not start sessions, open connections, or mutate state.
+     * `kernel.plugins_loaded` therefore fires once per kernel, not per
+     * request; per-request logic belongs to the `kernel.request` hook.
+     */
+    public function loadPlugins(): PluginManager
+    {
+        if ($this->plugins === null) {
+            $plugins = new PluginManager($this->root . '/plugins', $this->config);
+            $plugins->loadEnabled();
+            $this->plugins = $plugins;
+            Hooks::dispatch('kernel.plugins_loaded', ['manager' => $plugins]);
+        }
+        return $this->plugins;
+    }
+
     public function config(): Config { return $this->config; }
     public function view(): View { return $this->view; }
     public function content(): ContentRepository { return $this->content; }
+    /** The plugin manager once plugins have loaded, null before that. */
     public function plugins(): ?PluginManager { return $this->plugins; }
     public function root(): string { return $this->root; }
     public function request(): ?Request { return $this->request; }

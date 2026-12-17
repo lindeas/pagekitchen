@@ -11,7 +11,7 @@ declare(strict_types=1);
  * enabled — including the honest inverse: with antispam disabled the form
  * works and delivers unprotected.
  *
- * Run: php tests/ContactPluginTest.php
+ * Run: php tests/plugins/contact/ContactPluginTest.php
  */
 
 // Start the test session before any output. Web requests enter the controller
@@ -19,8 +19,8 @@ declare(strict_types=1);
 // test free of session cookie warnings.
 session_start();
 
-require_once dirname(__DIR__) . '/app/bootstrap.php';
-require_once __DIR__ . '/test-support.php';
+require_once dirname(__DIR__, 3) . '/app/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/test-support.php';
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\PluginRouteRegistry;
@@ -52,8 +52,8 @@ function makeContactApp(bool $contactEnabled, string $spool, ?string $navigation
     mkdir($root . '/app/Views/pages', 0777, true);
     mkdir($root . '/app/Views/errors', 0777, true);
     mkdir($root . '/plugins', 0777, true);
-    symlink(dirname(__DIR__) . '/plugins/contact', $root . '/plugins/contact');
-    symlink(dirname(__DIR__) . '/plugins/antispam', $root . '/plugins/antispam');
+    symlink(dirname(__DIR__, 3) . '/plugins/contact', $root . '/plugins/contact');
+    symlink(dirname(__DIR__, 3) . '/plugins/antispam', $root . '/plugins/antispam');
 
     $enabledList = [];
     if ($contactEnabled) {

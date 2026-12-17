@@ -17,7 +17,7 @@
 
 ## Section 1 — Foundation
 
-1. 🔴 **Implement optional database module** — add a database-disabled default, explicit connection configuration, migration ownership rules, and SQLite-first verification.
+1. ✅ **Implement optional database module** — add a database-disabled default, explicit connection configuration, migration ownership rules, and SQLite-first verification.
 2. 🔴 **Implement optional authentication module** — add authentication as a disabled-by-default module with clear boundaries and no mandatory database dependency for the static core.
 4. ✅ **Add automated core smoke tests** — cover routing modes, content loading, markdown safety, redirects, and sitemap generation with fast standalone PHP tests.
 15. ✅ **Add route-aware Markdown links** — site-relative `/` destinations resolve through the URL builder: real files link directly with the base path, other paths route in the active routing mode. Bundled content now uses `/`-style links.
@@ -34,6 +34,8 @@
 25. ✅ **Link class suffix in Markdown** — `[text](/path){.button .arrow}` renders classes on the anchor so themes can style call-to-action variants.
 26. ✅ **Fenced divs in Markdown** — `::: class` opens a grouping `<div>`, bare `:::` closes, nesting and auto-close at end of input supported. Unlocks card grids and layout sections without raw HTML.
 27. ✅ **Revalidating asset cache** — extension assets served `max-age=86400`, hiding deploys and edits behind stale copies for a day. Now `no-cache` with conditional 304 handling: browsers revalidate every load and unchanged files cost only a header roundtrip.
+35. ✅ **Harden standalone test runner validation** — the runner now treats nonzero exits and missing or duplicate results lines as broken tests even when output claims success.
+36. ✅ **Explicit plugin loading for CLI tooling** — plugins loaded only inside `Kernel::handle()`, so migration runners and maintenance scripts could never reach plugin services such as the database connection. `Kernel::loadPlugins()` now loads them once per kernel outside the request cycle.
 
 ## Section 2 — Modules and plugins
 
@@ -60,5 +62,5 @@
 
 ---
 
-Total 34
-Done: 12 + 4 to verify · Pending: 18
+Total 36
+Done: 15 + 4 to verify · Pending: 17

@@ -1,0 +1,10 @@
+{
+  "name": "database",
+  "version": "1.0.0",
+  "description": "Optional lazy PDO connection provider for database-backed plugins",
+  "requires": {
+    "database": true,
+    "auth": false,
+    "plugins": []
+  }
+}

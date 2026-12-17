@@ -20,6 +20,7 @@ The initial kernel now includes:
 - capability-aware plugin loading
 - routed theme/plugin asset serving
 - optional contact-form plugin with CSRF protection and configurable delivery
+- optional database plugin with lazy shared PDO connections
 - dynamic sitemap and robots endpoints
 - bundled documentation and starter content
 - fast standalone core smoke tests
@@ -44,7 +45,7 @@ Copy and edit local configuration when needed:
 cp config/pagekitchen.conf.php.example config/pagekitchen.conf.php
 ```
 
-The contact page is optional and is enabled through the bundled contact plugin; see [plugins/contact/README.md](plugins/contact/README.md).
+The contact page is optional and is enabled through the bundled contact plugin; see [plugins/contact/README.md](plugins/contact/README.md). Database-backed extensions can use the optional database plugin; see [plugins/database/README.md](plugins/database/README.md).
 
 ## Testing
 
@@ -53,7 +54,10 @@ php tests/run.php
 ```
 
 The suite uses standalone PHP test scripts and does not require PHPUnit,
-Composer, a database, or network access. See [docs/testing.md](docs/testing.md).
+Composer, a database server, or network access. Static-core tests need no
+database; the database plugin coverage uses temporary SQLite data and
+therefore needs `pdo_sqlite`. Live MySQL/MariaDB checks activate automatically
+when test-only access is configured. See [docs/testing.md](docs/testing.md).
 
 ## Documentation
 

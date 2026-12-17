@@ -6,11 +6,13 @@ neutral default presentation so its feature works and looks complete before
 any theme knows it exists. Plugins are optional and are never required for a
 static website.
 
-Three bundled plugins are the reference implementations. `breadcrumbs` is the
+Four bundled plugins are the reference implementations. `breadcrumbs` is the
 small complete example: one filter, one asset, no state. `contact` is the
 full example: a route with a controller, services, views, configuration, and
-private runtime state. `antispam` is the service-plugin example: no routes
+private runtime state. `antispam` is the protection-service example: no routes
 and no pages, a hook contract other plugins consume without coupling.
+`database` is the infrastructure-service example: a lazy shared connection
+contract with no schema and no bootstrap-time side effects.
 
 ## Authoring principles
 
@@ -25,7 +27,7 @@ The canonical statements live in `docs/architecture.md` under "Design principles
 ```
 plugins/<name>/
     plugin.json       manifest — required
-    bootstrap.php     registrations — runs on every request when enabled
+    bootstrap.php     registrations — runs when the plugin loads
     Controllers/      request handlers, PageKitchen\Plugins\<Name>\Controllers
     Services/         domain logic, PageKitchen\Plugins\<Name>\Services
     Views/            templates, overridable by themes
@@ -64,7 +66,10 @@ instead: silent partial plugin state is worse than no plugin.
 before the dependent — they do not need to be listed in `plugins.enabled` —
 and the dependent is skipped when one of them cannot load. `suggests` is
 informational only: it documents an optional integration for whoever reads
-the manifest and has no effect on loading.
+the manifest and has no effect on loading. A database-backed plugin normally
+hard-requires the provider with `"plugins": ["database"]`; the provider's own
+manifest carries the database capability requirement, so disabling that
+capability skips the whole dependency chain.
 
 ## Plugin independence
 
@@ -79,8 +84,9 @@ its decision points and works unprotected when no antispam plugin answers;
 Core files never mention a plugin by name either — integration points are
 generic hooks, filters, and placeholders.
 
-Plugins load only when listed in `plugins.enabled` in configuration. Presence
-in the `plugins/` directory means nothing by itself:
+Plugins load when listed in `plugins.enabled` in configuration or pulled in
+as declared hard dependencies. Presence in the `plugins/` directory means
+nothing by itself:
 
 ```php
 'plugins' => ['enabled' => ['example']],
@@ -88,14 +94,17 @@ in the `plugins/` directory means nothing by itself:
 
 ## The bootstrap contract
 
-`bootstrap.php` runs inside the plugin-loading phase of every request. It is
+`bootstrap.php` runs inside the plugin-loading phase of every request, and
+also when CLI tooling loads plugins explicitly through
+`$kernel->loadPlugins()` — there is no request in that context. It is
 registration code, not application logic: register routes and filters, define
 nothing that depends on the request having been routed yet. Heavy work
 belongs in controllers and services that run only when their feature is
 actually used — a plugin that costs every page load for a feature one page
-uses is a tax on the whole site. Plugins must not run migrations or mutate
-schema while bootstrapping; database migrations belong to the future explicit
-migration module.
+uses is a tax on the whole site. Bootstrap must not start sessions, open
+database connections, or mutate schema: CLI loading must stay side-effect-free,
+and schema changes belong to explicit migration tooling with owner-specific
+migration locations.
 
 ## The `pk_` API
 
@@ -163,6 +172,24 @@ pk_register_filter('assets.styles', static function (array $styles): array {
     return $styles;
 });
 ```
+
+### Filters — services
+
+| Hook                            | Value                        | Controls           |
+|---------------------------------|------------------------------|--------------------|
+| `database.connection`           | `PDO`/`null`, initial `null` | shared lazy PDO    |
+| `database.connection.pdo_class` | `PDO::class` or subclass     | PDO implementation |
+
+`database.connection` is a service contract rather than a page-rendering
+hook. Call it only inside code paths that truly need a database, passing the
+current kernel in context. When no provider is loaded the value stays `null`;
+optional integrations must accept that pass-through result. Hard-dependent plugins
+declare the database provider in `requires.plugins` instead of assuming it.
+The connection is lazy: requesting it may connect and may throw, so static
+rendering and bootstrap code must not call it speculatively.
+`database.connection.pdo_class` is the construction-time seam for extensions
+that need a constructor-compatible `PDO` subclass; because construction is
+lazy, even a later-bootstrapped extension can register it before first use.
 
 ### Filters — layout and security
 
@@ -257,6 +284,13 @@ example stay free of plugin sections; a same-named section there still
 merges underneath the plugin file as a backward-compatible override path,
 nothing more.
 
+Core capability switches such as `database.enabled` and `auth.enabled` are a
+separate contract: they tell the plugin manager whether a kind of optional
+subsystem is permitted. They are not connection, delivery, or behavior
+settings. Those service details always belong to the providing plugin's own
+configuration file even when capability and plugin share the same top-level
+name.
+
 Private runtime state (spools, logs, throttle stores) belongs below `data/`
 and must never resolve inside `public_html`; the contact plugin's
 `ContactPaths` guard is the reference boundary check.
@@ -271,8 +305,10 @@ means an admin UI has to reverse-engineer file formats.
 
 ## Testing
 
-Plugin behavior belongs in standalone tests next to the core suite; the
-contact test shows the full pattern: boot a fixture kernel in a temp tree,
+Plugin behavior belongs in standalone tests under
+`tests/plugins/<plugin>/`. Tests are verification infrastructure rather than
+runtime plugin code, so they do not live inside the plugin directory itself.
+The contact test shows the full pattern: boot a fixture kernel in a temp tree,
 symlink the plugin into it, and drive requests through `Kernel::handle`.
 Injectable clocks and transports keep time-based and network-facing code
 testable without network access. The test contract itself is in
@@ -283,3 +319,4 @@ testable without network access. The test contract itself is in
 - `contact` — optional public contact form with validation and configurable `mail` or development `file` delivery. Spam protection arrives through the antispam hook contract. See [contact/README.md](contact/README.md).
 - `antispam` — layered anti-spam protection any form can use through its hook contract: single-use nonces, throttling, honeypot, content scoring with a quarantine log, optional captcha. See [antispam/README.md](antispam/README.md).
 - `breadcrumbs` — Home › section › page trail derived from the URL hierarchy, with a theme-neutral default stylesheet. See [breadcrumbs/README.md](breadcrumbs/README.md).
+- `database` — optional lazy PDO connection provider for database-backed plugins, with explicit SQLite/MySQL/MariaDB configuration and no schema of its own. See [database/README.md](database/README.md).

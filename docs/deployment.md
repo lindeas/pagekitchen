@@ -59,6 +59,10 @@ Site presentation is also configuration-driven: `site.name`, `site.slogan`, `sit
 
 Theme and plugin assets stay in their source folders and are served by PageKitchen through `/assets/themes/<theme>/<path>` and `/assets/plugins/<plugin>/<path>`. No publishing step is required. Plugin assets are available only while the plugin is enabled, and the route only serves known browser asset types.
 
+## Database plugin deployment
+
+Database-backed extensions are optional. The static site needs neither SQLite nor a database server. When a feature needs the bundled database provider, enable the core capability with `'database' => ['enabled' => true]`, copy `plugins/database/config.example.php` to `config/plugins/database.conf.php`, and configure the connection there. SQLite files must already exist and live outside `public_html`; create the initial empty file explicitly during provisioning because the plugin never creates a missing database file during a web request. Features that write also need the file and its directory writable by PHP because SQLite creates journal files beside the database. MySQL/MariaDB use the `pdo_mysql` extension. See `plugins/database/README.md` for the access and schema-ownership contract.
+
 ## Contact plugin deployment
 
 The contact page is supplied by the optional `contact` plugin rather than the static core. Enable `contact` in `plugins.enabled` and configure delivery in `config/plugins/contact.conf.php` — the plugin ships `config.example.php` as the template. Use `mail` only when the host has working outgoing mail through PHP; otherwise use `file` during development and inspect the configured spool directory. The default spool below `data/` is runtime data and is ignored by git.

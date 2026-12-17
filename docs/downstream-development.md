@@ -41,6 +41,7 @@ Then edit `config/pagekitchen.conf.php` — at minimum the site name, slogan, an
 # Plugin configuration, one file per plugin, only for the plugins you enable.
 cp plugins/contact/config.example.php config/plugins/contact.conf.php
 cp plugins/antispam/config.example.php config/plugins/antispam.conf.php
+cp plugins/database/config.example.php config/plugins/database.conf.php
 
 # The sync tooling, renamed after the deployment — the scripts derive the
 # product name from their file name, so the rename is functional, not cosmetic.
@@ -50,6 +51,8 @@ cp docs/downstream-overlay-core.sh.example mysite-overlay-core.sh
 chmod +x mysite-sync.sh mysite-sync-local.sh mysite-overlay-core.sh
 cp docs/downstream-sync.md docs/mysite-sync.md
 ```
+
+The database plugin additionally needs `'database' => ['enabled' => true]` in the main configuration and an existing SQLite file or server database before any feature asks for a connection; see `plugins/database/README.md`.
 
 Edit `docs/mysite-sync.md` to replace the remote placeholders. Verify before the first push:
 
@@ -70,20 +73,21 @@ From here the routine is the documented sync: `docs/mysite-sync.md` and the scri
 
 ## Ownership boundary
 
-| Area                   | Owner      | Downstream rule                   |
-|------------------------|------------|-----------------------------------|
-| `app/`                 | upstream   | never edit downstream             |
-| `scripts/`             | upstream   | keep product scripts separate     |
-| `tests/`               | upstream   | keep product tests separate       |
-| core config files      | upstream   | override through local config     |
-| upstream plugins       | upstream   | enable/configure, do not edit     |
-| upstream themes        | upstream   | override with product themes      |
-| `content/`             | downstream | product-owned                     |
-| `config/*.conf.php`    | downstream | product-owned and usually ignored |
-| `config/redirects.php` | downstream | product-owned URL policy          |
-| product plugins/themes | downstream | use distinct product names        |
-| product public assets  | downstream | use product asset directories     |
-| root project files     | downstream | merge upstream changes manually   |
+| Area                   | Owner      | Downstream rule                     |
+|------------------------|------------|-------------------------------------|
+| `app/`                 | upstream   | never edit downstream               |
+| `scripts/`             | upstream   | keep product scripts separate       |
+| `tests/`               | upstream   | keep product tests separate         |
+| core config files      | upstream   | override through local config       |
+| upstream plugins       | upstream   | enable/configure, do not edit       |
+| upstream themes        | upstream   | override with product themes        |
+| `content/`             | downstream | product-owned                       |
+| `config/*.conf.php`    | downstream | product-owned and usually ignored   |
+| `config/redirects.php` | downstream | product-owned URL policy            |
+| `database/`            | downstream | product-owned schema and migrations |
+| product plugins/themes | downstream | use distinct product names          |
+| product public assets  | downstream | use product asset directories       |
+| root project files     | downstream | merge upstream changes manually     |
 
 Upstream plugin and theme directory names are reserved. Product extensions must use distinct names, preferably with a product-specific prefix such as `product-`.
 
@@ -106,7 +110,7 @@ Generic behavior must not be copied from downstream into upstream without review
 
 ## Plugin boundary
 
-Plugins own behavior. A plugin may register routes, hooks, filters, services, views, and public assets. Plugins are loaded only when listed in `plugins.enabled`.
+Plugins own behavior. A plugin may register routes, hooks, filters, services, views, and public assets. Plugins load when listed in `plugins.enabled`; hard dependencies declared in `requires.plugins` load automatically ahead of the dependent.
 
 Product plugins live in `plugins/<product-plugin>/` and use the normal plugin manifest and namespace conventions. They must not require edits to `app/` or core route tables.
 

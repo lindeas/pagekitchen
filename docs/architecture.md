@@ -16,6 +16,8 @@ These principles govern presentation and feature behavior. They exist so that th
 
 **Owner effort goes to owner intent.** Configuration keys are added only when they express something the owner cannot already say as plainly in existing config. A key that saves no work over the plain form it abbreviates is machinery without purpose, and every key carries a documentation cost forever.
 
+**Database access is an opt-in service, never boot machinery.** The core capability flag only permits a database provider; it is not connection configuration. Connection details belong to the provider plugin, connections are lazy, and consumers use the generic `database.connection` filter rather than making core depend on a database class. Static rendering must never connect, migrate, or fail merely because an enabled database is unused or broken.
+
 ## Layers
 
 - **Controllers** handle HTTP input and return responses.
@@ -26,6 +28,16 @@ These principles govern presentation and feature behavior. They exist so that th
 ## Boot model
 
 Public static requests do not initialize a database, auth session, migrations, or cron services. Optional modules and plugins must declare and enforce their own requirements. A plugin may start a narrow feature session, as the contact and antispam plugins do for flash messages and nonces, without making sessions a static-core dependency.
+
+Plugins load once per kernel: web requests load them during dispatch, while CLI tooling — migration runners, maintenance scripts — loads them explicitly through `$kernel->loadPlugins()` before using plugin-provided services. This is safe outside a request only because plugin bootstrap files are registration-only by contract; bootstrap must never start sessions, open connections, or mutate state.
+
+## Database and schema ownership
+
+`database.enabled` is a core capability switch and defaults to false. It permits a database provider; it does not describe a server or file. The bundled provider is the optional database plugin, configured in its own plugin configuration file. Runtime access goes through the `database.connection` filter: absent or disabled providers leave the value `null`, while a loaded provider returns a shared lazy `PDO` connection or throws at the point of use.
+
+The static core owns zero database tables, and the connection provider owns zero application tables. The future migration runner owns only its ledger table. Every other table has exactly one documented owner. Plugin-owned schema lives in `plugins/<name>/database/migrations/` with its canonical `plugins/<name>/database/schema.sql`; application/product-owned schema lives in `database/migrations/` with `database/schema.sql`. A migration may create or change only tables owned by the same source. Cross-plugin table references require a declared hard dependency and a target table documented as stable schema API.
+
+Schema mutation is never part of plugin bootstrap or a web request. Migrations are forward-only, explicit CLI work, and their ordering must respect plugin dependencies rather than relying on timestamps across independent owners. The future runner must record checksums and source ownership so existing downstream migration history can be adopted without rerunning completed migrations.
 
 ## Plugins and themes
 
@@ -47,13 +59,13 @@ Routes are method-aware. Exact routes win first, registered plugin prefixes seco
 
 The default `query` route mode accepts legacy-compatible query URLs such as `?page=about` and `?page=resources/welcome`; it requires no rewrite rules and is the baseline for Apache/nginx portability. `path` route mode generates clean URLs such as `/about` and requires optional front-controller rewrites. Query normalization remains available in both modes as a compatibility path.
 
-Plugins are discovered from `plugins/<name>/plugin.json`, loaded only when listed in `plugins.enabled`, and skipped when declared capabilities such as database or auth are disabled. Hard plugin dependencies declared as `requires.plugins` load automatically ahead of the dependent, and the dependent is skipped when one cannot load. Plugin classes use `PageKitchen\Plugins\<Name>\...` and map to the plugin directory, so plugins can keep their own controllers, services, and views instead of placing feature code in core.
+Plugins are discovered from `plugins/<name>/plugin.json`, load when listed in `plugins.enabled` or pulled in as hard dependencies, and are skipped when declared capabilities such as database or auth are disabled. Hard plugin dependencies declared as `requires.plugins` load automatically ahead of the dependent, and the dependent is skipped when one cannot load. Plugin classes use `PageKitchen\Plugins\<Name>\...` and map to the plugin directory, so plugins can keep their own controllers, services, and views instead of placing feature code in core.
 
 **Plugins are independent of each other and of core.** Core files never mention a plugin by name; integration points are generic hooks, filters, and placeholders. Cross-plugin coupling exists only when a manifest declares it, and optional integration belongs behind hooks — fire a documented filter and accept the pass-through default when nothing listens — never behind class references that break in the other plugin's absence. The bundled pair demonstrates the pattern: `contact` fires the `antispam.*` hook contract at its decision points and works unprotected when nothing answers, while `antispam` implements the contract without knowing contact exists. Reusable protection therefore serves every future form — and eventually core itself — without being copied into each consumer.
 
 **Plugin configuration is plugin-owned.** A deployment configures a plugin in `config/plugins/<name>.conf.php`, never in the main config file, and each plugin ships a `config.example.php` documenting its keys. Every key carries a secure code default so protection does not depend on configuration existing. The layered reader merges the plugin file under the top-level key named after the plugin, so code reads `antispam.min_fill_seconds` regardless of which file supplied it.
 
-The bundled `contact` plugin is the reference feature plugin. It owns the contact route and form implementation, starts a PHP session only when the contact page is used — the static core itself still does not require sessions — and delivers through PHP `mail()` or a development file spool. The bundled `antispam` plugin is the reference service plugin: no routes, no pages, a documented hook contract implementing layered spam protection (single-use nonces, throttling, honeypot, content scoring with a quarantine log, optional captcha), documented in its README.
+The bundled `contact` plugin is the reference feature plugin. It owns the contact route and form implementation, starts a PHP session only when the contact page is used — the static core itself still does not require sessions — and delivers through PHP `mail()` or a development file spool. The bundled `antispam` plugin is the reference protection service plugin: no routes, no pages, a documented hook contract implementing layered spam protection. The bundled `database` plugin is the reference infrastructure service plugin: it supplies only the lazy shared PDO connection contract and owns no schema. Both service plugins are documented in their own READMEs.
 
 Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names are a downstream compatibility concern and are not part of the neutral core contract. The full authoring contract — manifest, bootstrap, hooks, routes, views, assets, configuration ownership — lives in `plugins/README.md`; content authoring in `docs/content-authoring.md`; theme authoring in `themes/README.md`.
 
@@ -63,4 +75,4 @@ Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names ar
 
 ## Testing
 
-Core tests are standalone PHP scripts run by `tests/run.php`. They use no PHPUnit, Composer, database, or network dependency. Each test runs in its own process and reports a machine-readable summary line. This matches the static-first design and keeps core verification fast. Details live in `docs/testing.md`.
+Core tests are standalone PHP scripts run recursively by `tests/run.php`. Core behavior tests live directly in `tests/`; plugin tests live in `tests/plugins/<plugin>/`. Test suites do not live inside runtime plugin directories: tests are verification infrastructure, not plugin behavior, and central ownership lets one runner enforce isolation, cleanup, reporting, and ordering. The portable suite uses no PHPUnit, Composer, database server, or network dependency. Static-core tests use no database; database-plugin coverage uses temporary SQLite data. Live MySQL/MariaDB integration activates only from explicit test-only configuration and uses temporary tables. Each test runs in its own process and reports a machine-readable summary line. This matches the static-first design and keeps core verification fast. Details live in `docs/testing.md`.

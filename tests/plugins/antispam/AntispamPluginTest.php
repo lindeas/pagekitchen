@@ -10,13 +10,13 @@ declare(strict_types=1);
  * End-to-end integration through the contact form lives in
  * ContactPluginTest.php.
  *
- * Run: php tests/AntispamPluginTest.php
+ * Run: php tests/plugins/antispam/AntispamPluginTest.php
  */
 
 session_start();
 
-require_once dirname(__DIR__) . '/app/bootstrap.php';
-require_once __DIR__ . '/test-support.php';
+require_once dirname(__DIR__, 3) . '/app/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/test-support.php';
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\PluginRouteRegistry;

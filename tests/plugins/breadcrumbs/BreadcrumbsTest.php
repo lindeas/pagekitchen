@@ -10,11 +10,11 @@ declare(strict_types=1);
  * homepage plus top-level pages render no trail at all, and a plugin-owned
  * route never borrows the title of a content page it shadows.
  *
- * Run: php tests/BreadcrumbsTest.php
+ * Run: php tests/plugins/breadcrumbs/BreadcrumbsTest.php
  */
 
-require_once dirname(__DIR__) . '/app/bootstrap.php';
-require_once __DIR__ . '/test-support.php';
+require_once dirname(__DIR__, 3) . '/app/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/test-support.php';
 
 // Buffer all output so the contact plugin's session setup never runs into
 // "headers already sent": assertions echo long before the first contact
@@ -51,7 +51,7 @@ function makeBreadcrumbsApp(bool $pluginEnabled): string
     mkdir($root . '/app/Views/pages', 0777, true);
     mkdir($root . '/app/Views/errors', 0777, true);
     mkdir($root . '/plugins', 0777, true);
-    symlink(dirname(__DIR__) . '/plugins/breadcrumbs', $root . '/plugins/breadcrumbs');
+    symlink(dirname(__DIR__, 3) . '/plugins/breadcrumbs', $root . '/plugins/breadcrumbs');
 
     $enabled = $pluginEnabled ? "['breadcrumbs']" : '[]';
     file_put_contents($root . '/config/pagekitchen.defaults.php', <<<PHP
@@ -107,8 +107,8 @@ function makeShadowedContactApp(): string
     mkdir($root . '/app/Views/pages', 0777, true);
     mkdir($root . '/app/Views/errors', 0777, true);
     mkdir($root . '/plugins', 0777, true);
-    symlink(dirname(__DIR__) . '/plugins/breadcrumbs', $root . '/plugins/breadcrumbs');
-    symlink(dirname(__DIR__) . '/plugins/contact', $root . '/plugins/contact');
+    symlink(dirname(__DIR__, 3) . '/plugins/breadcrumbs', $root . '/plugins/breadcrumbs');
+    symlink(dirname(__DIR__, 3) . '/plugins/contact', $root . '/plugins/contact');
 
     file_put_contents($root . '/config/pagekitchen.defaults.php', <<<'PHP'
 <?php
