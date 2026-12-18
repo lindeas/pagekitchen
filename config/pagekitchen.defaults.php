@@ -21,10 +21,6 @@ return [
         'logo_icon' => '',
         // Optional Open Graph image. Accepts an absolute URL or app-relative path.
         'image' => '',
-        // Plain-text footer line. The credit may also carry a safe external URL.
-        'footer_text' => 'Powered by PageKitchen.',
-        'footer_credit' => 'Built by Lindeas',
-        'footer_credit_url' => 'https://lindeas.com',
     ],
     'navigation' => [
         ['label' => 'About', 'path' => 'about'],
@@ -35,13 +31,19 @@ return [
         // never duplicates a navigation entry that already leads there.
         ['label' => 'Contact', 'path' => 'contact'],
     ],
-    'footer_navigation' => [
-        ['label' => 'Docs', 'path' => 'docs'],
+    // Everything the footer renders. Each key has a matching footer.* hook.
+    'footer' => [
+        'text' => 'Powered by',
+        'credit' => 'PageKitchen',
+        'credit_url' => 'https://github.com/lindeas/pagekitchen',
+        'navigation' => [
+            ['label' => 'Docs', 'path' => 'docs'],
+        ],
+        // Optional license text/link shown beside the footer credit. Set to [] to hide it.
+        'license' => ['label' => 'GPL-2.0-or-later', 'path' => 'license'],
+        // Optional copyright notice. `to` may be null to use the current year.
+        'copyright' => ['owner' => 'Lindeas', 'from' => 2026, 'to' => null],
     ],
-    // Optional license text/link shown beside the footer credit. Set to [] to hide it.
-    'footer_license' => ['label' => 'GPL-2.0-or-later', 'path' => 'license'],
-    // Optional copyright notice. `to` may be null to use the current year.
-    'footer_copyright' => ['owner' => 'Lindeas', 'from' => 2026, 'to' => null],
     // Optional external profile links shown in the footer; each needs a label, an icon, or both.
     'social_links' => [],
     'theme' => 'base',

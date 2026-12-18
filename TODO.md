@@ -24,8 +24,8 @@
 16. 🔴 **Cover path routing mode in tests** — extend standalone routing and view checks so clean-path URL generation and nested-page navigation are verified, not only query mode.
 17. 🔴 **Adopt readable-source asset minification** — keep CSS and JS sources human-readable, generate the served `.min` files with a pure-PHP `build/minify.php` that skips unchanged files, and ship an optional pre-commit hook that re-minifies staged assets. `base.css` is currently hand-minified, which makes diffs unreadable.
 18. 🔴 **Adopt migration runner with schema ledger** — when the optional database module lands, use timestamped `database/migrations/` files, a `scripts/migrate.php` runner with lint, apply, verify, and baseline commands, a checksum ledger table, and a canonical `database/schema.sql`. The reference implementation has this working end to end.
-19. 🔴 **Add deployment self-check script** — `scripts/self-check.php` verifies that configuration loads, content and asset paths exist, writable directories are writable, and required PHP versions and extensions are present, with a non-zero exit on failure for ops monitoring.
-20. 🔴 **Add config consistency test** — verify every key in `config/pagekitchen.conf.php.example` exists in `config/pagekitchen.defaults.php` and flag stale example keys, so the configuration contract cannot drift silently.
+19. 🔴 **Add deployment self-check script** — `scripts/self-check.php` verifies that configuration loads, content and asset paths exist, writable directories are writable, and required PHP versions and extensions are present, with a non-zero exit on failure for ops monitoring. It also warns about unknown configuration keys in the local config, since mistyped or retired keys otherwise fail silently; product- or plugin-owned keys must be distinguishable from genuinely unknown ones. The checks live behind a reusable mechanism the future administrative interface can surface, not only in CLI output.
+20. ✅ **Add config consistency test** — bidirectional key-structure parity between the example and defaults files, so the configuration contract cannot drift silently. Its first run caught real drift: the footer regrouping had never reached the defaults, leaving bare installs with an empty footer and dead flat keys.
 32. 🔴 **Define the admin extension contract in core** — decide and document how administrative pages plug into the static-first core: route-prefix ownership, the hook through which plugins register admin panels, the integration points with the optional authentication module for authorization, and the rule that core itself ships no admin UI. Contract first, implementation when the authentication module exists.
 21. ✅ **Support ordered lists in Markdown** — `1.` items render as `<ol>`, switching list types closes the previous list.
 22. ✅ **Decide the single-H1 authoring rule** — the page template renders the frontmatter title as the sole `<h1>`; Markdown bodies start at `##`. Documented in the authoring guide and architecture doc.
@@ -63,4 +63,4 @@
 ---
 
 Total 36
-Done: 15 + 4 to verify · Pending: 17
+Done: 16 + 4 to verify · Pending: 16
