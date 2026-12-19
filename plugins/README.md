@@ -258,6 +258,14 @@ that render a full page should wrap themselves in the base layout the same
 way the contact controller does, so the page carries the site's furniture.
 Plugins must not require or duplicate theme templates directly.
 
+Theme overrides are full copies of the template, so they freeze the data
+contract of the version they were copied from. When a plugin's controller
+starts passing new data the override does not render, the feature silently
+breaks in exactly the way a missing insertion point does: the page renders,
+the behavior is gone. Overrides must be re-checked against the plugin's own
+template at every upstream sync, and a submission-level smoke test beats a
+page-load check because rendering alone does not reveal a stale contract.
+
 ## Assets
 
 Public CSS, JavaScript, images, and fonts stay inside the plugin, normally

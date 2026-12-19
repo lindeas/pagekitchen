@@ -91,6 +91,12 @@ From here the routine is the documented sync: `docs/mysite-sync.md` and the scri
 
 Upstream plugin and theme directory names are reserved. Product extensions must use distinct names, preferably with a product-specific prefix such as `product-`.
 
+## Product tests
+
+`tests/` is upstream-owned and mirrored on sync, so product verification lives in a product-prefixed directory such as `<product>-tests/` with its own small runner following the upstream contract: one process per test file, one `Results: N passed, M failed` line each. Product tests guard the surface upstream cannot know about: theme override contracts against upstream plugin templates, product content rules, product plugins. Wire the product runner into the sync script next to the upstream suite so a failing product test blocks the push; tests that are not run automatically will not be run at all.
+
+The boundary deciding where a test belongs: a test that describes how the engine should behave for anyone belongs upstream in `tests/`; a test that becomes meaningless when the product repository is deleted belongs in the product test directory. When a product test failure reveals a generic engine gap rather than a product mistake, the engine-level test is added upstream as well, per the upstream-first rule: the upstream test prevents the regression everywhere, and the product test remains as the integration guard.
+
 For the day-to-day pull/merge/push procedure, copy `docs/downstream-sync.md` into the downstream repository and adapt its remote names. It covers remote setup, the routine upgrade, and the conflict playbook.
 
 ## Upstream-first rule
@@ -120,7 +126,7 @@ See `plugins/README.md` for the plugin contract.
 
 Themes own presentation. A theme may override core views and plugin views and may expose CSS, JavaScript, images, and fonts through the validated theme asset route. Behavior beyond presentation belongs in a companion plugin, not hidden inside templates.
 
-Product themes live in `themes/<product-theme>/`. Active themes can override plugin templates below `views/plugins/<plugin>/`.
+Product themes live in `themes/<product-theme>/`. Active themes can override plugin templates below `views/plugins/<plugin>/`. An override is a copy of the plugin template's data contract at one point in time: when upstream changes what a controller passes, stale overrides keep rendering while the feature quietly breaks. Re-check every override against the plugin's own template at each sync, and verify behavior with a real submission or interaction, not a page load.
 
 See `themes/README.md` for the theme contract.
 
