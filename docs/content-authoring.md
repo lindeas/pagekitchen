@@ -56,8 +56,9 @@ contract: one `<h1>`, owned by the template, never by the body.
 ## Markdown
 
 The renderer is a deliberate subset, not a full Markdown implementation. Raw
-HTML is always escaped — formatting below is the whole vocabulary, and that
-is a security property, not a limitation.
+HTML is escaped — formatting below is the whole vocabulary, and that is a
+security property, not a limitation. The single exception is `<br>`, which
+is honored because it can carry neither attributes nor content.
 
 **Blocks:** headings `#` through `####` (each gets a slugified `id` for
 fragment links), paragraphs, bulleted and numbered lists, fenced code blocks
@@ -67,6 +68,12 @@ cells.
 
 **Inline:** `**bold**`, `*italic*`, `` `code` ``, links, and images
 `![alt](src)`.
+
+**Line breaks:** inside a paragraph, a literal `<br>` (or `<br/>`, `<br />`)
+renders a line break — it is the only HTML tag the renderer honors, and it
+cannot carry attributes. The standard Markdown hard breaks work too: end a
+line with two spaces or with a backslash. A plain newline stays a soft wrap,
+and a `<br>` written inside inline `` `code` `` stays literal text.
 
 **Fenced divs** group blocks for presentation:
 

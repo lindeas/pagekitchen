@@ -113,5 +113,29 @@ ok(!str_contains($inCode, '<div'), 'fence syntax inside code block stays literal
 $code = Markdown::toHtml("```\n<strong>literal</strong>\n```\n");
 ok(str_contains($code, '&lt;strong&gt;literal&lt;/strong&gt;'), 'code block contents stay escaped');
 
+$brVariants = Markdown::toHtml("a<br>b<br/>c<BR />d");
+ok(substr_count($brVariants, '<br>') === 3, 'br, br/, and uppercase br tag variants all render as line breaks');
+
+$brAttr = Markdown::toHtml("a<br class=\"x\">b");
+ok(!str_contains($brAttr, '<br>'), 'br tag carrying attributes is not honored');
+ok(str_contains($brAttr, '&lt;br'), 'br tag carrying attributes stays visible escaped text');
+
+$brCode = Markdown::toHtml("use `<br />` for a break");
+ok(str_contains($brCode, '<code>&lt;br /&gt;</code>'), 'br inside inline code stays literal text');
+ok(substr_count($brCode, '<br>') === 0, 'br inside inline code does not become a break');
+
+$hardSpace = Markdown::toHtml("line one  \nline two");
+ok(str_contains($hardSpace, 'line one<br>'), 'two trailing spaces render a hard break');
+
+$hardSlash = Markdown::toHtml("line one\\\nline two");
+ok(str_contains($hardSlash, 'line one<br>'), 'trailing backslash renders a hard break');
+ok(!str_contains($hardSlash, 'one\\'), 'the backslash hard-break marker itself is not rendered');
+
+$soft = Markdown::toHtml("line one\nline two");
+ok(!str_contains($soft, '<br>'), 'a plain newline stays a soft wrap without a break');
+
+$codeLiteral = Markdown::toHtml("`[link](/x)`");
+ok(str_contains($codeLiteral, '<code>[link](/x)</code>'), 'link markup inside inline code stays literal text');
+
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

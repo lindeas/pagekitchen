@@ -143,7 +143,19 @@ final class Markdown
                 $flush();
                 continue;
             }
-            $paragraph[] = trim($line);
+            // Standard Markdown hard break: two trailing spaces or a trailing
+            // backslash end the line with an explicit break. Detection must
+            // use the raw line because trimming removes the trailing spaces.
+            // The appended `<br>` round-trips through the escape and the br
+            // whitelist in inline(), exactly like an author-written one.
+            $hardBreak = preg_match('/(?:\\\\[\t ]*|[\t ]{2,})$/', $line) === 1;
+            $text = trim($line);
+            if ($hardBreak) {
+                $text = rtrim((string)preg_replace('/\\\\$/', '', $text));
+                $paragraph[] = $text . '<br>';
+            } else {
+                $paragraph[] = $text;
+            }
         }
         if ($inCode && $code) {
             $html[] = '<pre><code>' . htmlspecialchars(implode("\n", $code), ENT_QUOTES, 'UTF-8') . '</code></pre>';
@@ -158,6 +170,18 @@ final class Markdown
     private static function inline(string $text, ?callable $linkResolver = null): string
     {
         $text = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+        // Inline code spans are literal text. Extract them before every other
+        // substitution so link, image, emphasis, and <br> handling never
+        // reinterprets their contents, and restore them at the very end.
+        $codeSpans = [];
+        $text = (string)preg_replace_callback('/`([^`]+)`/', static function ($m) use (&$codeSpans): string {
+            $codeSpans[] = $m[1];
+            return "\x1a" . (count($codeSpans) - 1) . "\x1a";
+        }, $text);
+        // A literal <br> is the only inline HTML the renderer honors: it is
+        // safe because it cannot carry attributes or content. Everything else
+        // stays visible escaped text.
+        $text = (string)preg_replace('/&lt;br\s*\/?&gt;/i', '<br>', $text);
         $resolve = static function (string $url) use ($linkResolver): string {
             // Internal destinations — `/` paths and schemeless relative paths —
             // go through the caller's resolver so they keep working from a
@@ -191,9 +215,9 @@ final class Markdown
             },
             $text
         );
-        $text = preg_replace('/`([^`]+)`/', '<code>$1</code>', $text);
         $text = preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $text);
-        return preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text);
+        $text = preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text);
+        return (string)preg_replace_callback('/\x1a(\d+)\x1a/', static fn($m): string => '<code>' . $codeSpans[(int)$m[1]] . '</code>', $text);
     }
 
     /** A delimiter row carries only pipes, dashes, colons, and whitespace. */
