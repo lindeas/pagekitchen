@@ -18,15 +18,15 @@
 ## Section 1 — Foundation
 
 1. ✅ **Implement optional database module** — add a database-disabled default, explicit connection configuration, migration ownership rules, and SQLite-first verification.
-2. 🔴 **Implement optional authentication module** — add authentication as a disabled-by-default module with clear boundaries and no mandatory database dependency for the static core.
+2. ✅ **Implement optional authentication module** — add authentication as a disabled-by-default module with clear boundaries and no mandatory database dependency for the static core.
 4. ✅ **Add automated core smoke tests** — cover routing modes, content loading, markdown safety, redirects, and sitemap generation with fast standalone PHP tests.
 15. ✅ **Add route-aware Markdown links** — site-relative `/` destinations resolve through the URL builder: real files link directly with the base path, other paths route in the active routing mode. Bundled content now uses `/`-style links.
 16. 🔴 **Cover path routing mode in tests** — extend standalone routing and view checks so clean-path URL generation and nested-page navigation are verified, not only query mode.
 17. 🔴 **Adopt readable-source asset minification** — keep CSS and JS sources human-readable, generate the served `.min` files with a pure-PHP `build/minify.php` that skips unchanged files, and ship an optional pre-commit hook that re-minifies staged assets. `base.css` is currently hand-minified, which makes diffs unreadable.
-18. 🔴 **Adopt migration runner with schema ledger** — when the optional database module lands, use timestamped `database/migrations/` files, a `scripts/migrate.php` runner with lint, apply, verify, and baseline commands, a checksum ledger table, and a canonical `database/schema.sql`. The reference implementation has this working end to end.
+18. 🔴 **Adopt migration runner with schema ledger** — build on the optional database module with timestamped `database/migrations/` files, a `scripts/migrate.php` runner with lint, apply, verify, and baseline commands, a checksum ledger table, and a canonical `database/schema.sql`. The reference implementation has this working end to end.
 19. 🔴 **Add deployment self-check script** — `scripts/self-check.php` verifies that configuration loads, content and asset paths exist, writable directories are writable, and required PHP versions and extensions are present, with a non-zero exit on failure for ops monitoring. It also warns about unknown configuration keys in the local config, since mistyped or retired keys otherwise fail silently; product- or plugin-owned keys must be distinguishable from genuinely unknown ones. The checks live behind a reusable mechanism the future administrative interface can surface, not only in CLI output.
 20. ✅ **Add config consistency test** — bidirectional key-structure parity between the example and defaults files, so the configuration contract cannot drift silently. Its first run caught real drift: the footer regrouping had never reached the defaults, leaving bare installs with an empty footer and dead flat keys.
-32. 🔴 **Define the admin extension contract in core** — decide and document how administrative pages plug into the static-first core: route-prefix ownership, the hook through which plugins register admin panels, the integration points with the optional authentication module for authorization, and the rule that core itself ships no admin UI. Contract first, implementation when the authentication module exists.
+32. 🔴 **Define the admin extension contract in core** — decide and document how administrative pages plug into the static-first core: route-prefix ownership, the hook through which plugins register admin panels, the integration points with the optional authentication module for authorization, and the rule that core itself ships no admin UI.
 21. ✅ **Support ordered lists in Markdown** — `1.` items render as `<ol>`, switching list types closes the previous list.
 22. ✅ **Decide the single-H1 authoring rule** — the page template renders the frontmatter title as the sole `<h1>`; Markdown bodies start at `##`. Documented in the authoring guide and architecture doc.
 23. ✅ **Support pipe tables in Markdown** — header/delimiter/body rows render as `<table>` with column alignment from delimiter colons; inline markup works in cells.
@@ -36,13 +36,26 @@
 27. ✅ **Revalidating asset cache** — extension assets served `max-age=86400`, hiding deploys and edits behind stale copies for a day. Now `no-cache` with conditional 304 handling: browsers revalidate every load and unchanged files cost only a header roundtrip.
 35. ✅ **Harden standalone test runner validation** — the runner now treats nonzero exits and missing or duplicate results lines as broken tests even when output claims success.
 36. ✅ **Explicit plugin loading for CLI tooling** — plugins loaded only inside `Kernel::handle()`, so migration runners and maintenance scripts could never reach plugin services such as the database connection. `Kernel::loadPlugins()` now loads them once per kernel outside the request cycle.
+37. 🔴 **Add neutral trusted-proxy request resolution** — centralize right-to-left client-address chain handling and trusted forwarded-protocol detection for optional features. Keep spoofable headers ignored by default so throttling, audit metadata, and secure-cookie decisions remain accurate behind reverse proxies.
 
 ## Section 2 — Modules and plugins
 
-5. 🔴 **Extract neutral logs plugin** — package the reusable logging behavior as an explicitly enabled plugin.
-6. 🔴 **Extract neutral email plugin** — generalize reusable mail delivery beyond the contact plugin, with configuration ownership clearly separated from the core.
-7. 🔴 **Extract neutral register plugin** — package registration behavior separately from core authentication and document its required capabilities.
-8. 🔴 **Extract neutral notifications plugin** — package reusable notification behavior separately from core authentication and email delivery.
+5. 🔴 **Extract neutral logs plugin** — package reusable logging as an explicitly enabled plugin, including listeners for authentication and credential lifecycle events. Log safe metadata only, never passwords, tokens, or raw POST data.
+6. 🔴 **Extract neutral email plugin** — generalize reusable mail delivery beyond the contact plugin, including transport abstraction and reliable spool/retry behavior, with configuration ownership clearly separated from the core. Cover transactional templates needed by registration, password reset, invitations, and security notices.
+7. 🔴 **Implement registration in the account plugin** — validation, throttling, non-enumerating responses, expiring single-use email verification, and account creation through the users provider. Skip cleanly when the provider or required mail delivery is unavailable.
+8. 🔴 **Extract neutral notifications plugin** — package reusable notification behavior separately from core authentication and email delivery. Include security notices for password, two-factor, passkey, and remember-token changes.
+38. 🔴 **Implement the users provider plugin** — supply mutable database-backed accounts with stable ids, roles, activation state, and revocation fingerprints through the neutral authentication contract. Own its schema and migrations, expose safe account APIs, support explicit initial-administrator provisioning, and skip cleanly when the database capability or plugin is unavailable.
+39. 🔴 **Add the login form extension contract** — let trusted plugins render extra fields, links, and client-side login controls without template overrides, and pass their values through documented lifecycle hooks. This is required for tenant-style fields, recovery links, passkey sign-in, and future login extensions.
+40. 🔴 **Implement persistent remember-me tokens** — replace reliance on long-lived PHP session files with rotating selector/validator tokens, cloned-cookie detection with token-family revocation, and invalidation on logout or credential change. Use private static-first storage by default and database-backed storage when the users provider is active.
+41. 🔴 **Implement TOTP in the auth-methods plugin** — enrollment, verification, backup codes, throttled deferred-login completion, configurable enforcement, and management integration. Require the users provider and skip cleanly without it.
+42. 🔴 **Implement passkeys in the auth-methods plugin** — dependency-free WebAuthn registration and sign-in ceremonies with relying-party and origin validation, user verification, throttled expiring single-use challenges, counter-based replay protection, device naming, and credential management. Require the users provider and skip cleanly without it.
+43. 🔴 **Implement password reset in the account plugin** — throttled non-enumerating reset requests, single-use expiring hashed tokens, safe completion, and revocation of sessions and remember tokens. Require the users provider and email delivery, and skip cleanly without them.
+44. 🔴 **Implement profile and security management in the account plugin** — authenticated profile editing, password change with proof of the current password and revocation of other sessions, email-change verification, security overview for remember-token sessions, and extension slots where the auth-methods plugin renders two-factor and passkey management. Require the users provider and skip cleanly without it.
+45. 🔴 **Add user administration to the users plugin** — administrator account listing, invitations with expiring setup links, activation and role management, and revocation. Surface through the admin extension contract and skip cleanly when its dependencies are unavailable.
+46. 🔴 **Implement account lifecycle in the account plugin** — self-service deactivation, reactivation confirmation and cooldowns, and deletion workflows with hooks for product-owned data cleanup. Require the users provider and skip cleanly without it.
+47. 🔴 **Add step-up confirmation for credential changes** — define a neutral throttled recent-proof contract that accepts password, two-factor, or passkey verification before sensitive credential and account changes. Credential plugins consume it instead of improvising separate confirmation rules.
+48. 🔴 **Add optional login IP allow and deny lists** — let owners allow or deny exact addresses and CIDR ranges at login through plugin configuration with safe empty defaults. Denials cost no credential work and are audited through the login failure hook.
+49. 🔴 **Add optional login captcha** — reuse the captcha verification infrastructure through documented hooks so a humanity proof can be required at login after a configurable failure count. Off by default and active only when the providing plugin is present.
 3. ✅ **Implement contact email delivery and CSRF protection** — move the contact flow into an optional plugin, validate input, protect POSTs, and deliver through configurable mail transports.
 13. ✅ **Implement routed plugin/theme asset serving** — expose extension assets from source folders through validated routes without copying files into `public_html`.
 14. ✅ **Implement first-class theme extension points** — add plugin-view overrides, extension asset filters, and navigation/site metadata filters.
@@ -62,5 +75,5 @@
 
 ---
 
-Total 36
-Done: 16 + 4 to verify · Pending: 16
+Total 49
+Done: 17 + 4 to verify · Pending: 28

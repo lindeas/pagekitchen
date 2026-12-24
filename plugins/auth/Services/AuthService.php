@@ -1,0 +1,356 @@
+<?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+namespace PageKitchen\Plugins\Auth\Services;
+
+use PageKitchen\Core\Kernel;
+use WeakMap;
+
+/**
+ * Per-kernel authentication service.
+ *
+ * This service owns credential verification, login throttling, CSRF tokens,
+ * and authenticated session state. It does not know where accounts live: the
+ * configuration-backed directory is the dependency-free default, while the
+ * `auth.account.find` and `auth.account.find_id` filters let a downstream
+ * account plugin supply database-backed users without making this plugin or
+ * the static core depend on a database.
+ */
+final class AuthService
+{
+    // A throwaway bcrypt hash used only to keep unknown-user verification in
+    // the same cost class as known-user verification. It is not a secret.
+    private const DUMMY_PASSWORD_HASH = '$2y$12$YZsWHAPArxt6yFFLjRnltuiyf1OaYKmW7tb8tY9w9zFpW/rJDG.PW';
+
+    private static ?WeakMap $instances = null;
+
+    private UserDirectory $directory;
+    private SessionManager $sessions;
+    private ?LoginThrottle $throttle = null;
+
+    private function __construct(private Kernel $kernel, private array $config)
+    {
+        $users = is_array($config['users'] ?? null) ? $config['users'] : [];
+        $this->directory = new UserDirectory($users);
+        $sessionConfig = is_array($config['session'] ?? null) ? $config['session'] : [];
+        $this->sessions = new SessionManager($sessionConfig, $kernel->session());
+    }
+
+    public static function forKernel(Kernel $kernel): self
+    {
+        self::$instances ??= new WeakMap();
+        if (!isset(self::$instances[$kernel])) {
+            $config = $kernel->config()->get('auth', []);
+            self::$instances[$kernel] = new self($kernel, is_array($config) ? $config : []);
+        }
+        return self::$instances[$kernel];
+    }
+
+    /**
+     * Return the current authenticated public user, or null.
+     *
+     * Sessions expire after the configured idle lifetime and are revalidated
+     * against the account directory at a low frequency. A missing account, a
+     * disabled account, a password change, or a role change revokes the
+     * session; a temporary account-store failure does not mass-log users out.
+     */
+    public function currentUser(): ?array
+    {
+        $payload = $this->sessions->authPayload();
+        if ($payload === null) {
+            return null;
+        }
+        $now = time();
+        $sessionConfig = is_array($this->config['session'] ?? null) ? $this->config['session'] : [];
+        $remember = (bool)($payload['remember'] ?? false);
+        $lifetimeKey = $remember ? 'remember_me_lifetime' : 'lifetime';
+        $lifetimeDefault = $remember ? 2592000 : 7200;
+        $lifetime = max(1, is_numeric($sessionConfig[$lifetimeKey] ?? null) ? (int)$sessionConfig[$lifetimeKey] : $lifetimeDefault);
+        if ($now - (int)$payload['last_activity'] > $lifetime) {
+            $this->sessions->clearAuthentication();
+            return null;
+        }
+
+        $revalidateInterval = max(0, is_numeric($sessionConfig['revalidate_interval'] ?? null) ? (int)$sessionConfig['revalidate_interval'] : 30);
+        if ($now - (int)$payload['last_check'] >= $revalidateInterval) {
+            try {
+                $account = $this->findAccountById((string)($payload['user']['id'] ?? ''));
+            } catch (\Throwable) {
+                // Account-store availability must not become a mass logout.
+                // Keep the session payload unchanged so the next request retries.
+                $account = null;
+                $storeUnavailable = true;
+            }
+            if (empty($storeUnavailable)) {
+                if ($account === null
+                    || !$account['active']
+                    || !hash_equals((string)$payload['fingerprint'], $account['fingerprint'])) {
+                    $this->sessions->clearAuthentication();
+                    return null;
+                }
+                $payload['user'] = UserDirectory::publicAccount($account);
+                $payload['fingerprint'] = $account['fingerprint'];
+                $payload['last_check'] = $now;
+            }
+        }
+
+        $rotateInterval = max(0, is_numeric($sessionConfig['regenerate_interval'] ?? null) ? (int)$sessionConfig['regenerate_interval'] : 1800);
+        $payload = $this->sessions->rotateIfDue($payload, $rotateInterval);
+        $payload['last_activity'] = $now;
+        $this->sessions->writeAuthPayload($payload);
+        return is_array($payload['user'] ?? null) ? $payload['user'] : null;
+    }
+
+    /**
+     * Verify a password login and create an authenticated session on success.
+     * Failure details are deliberately generic so the response cannot reveal
+     * whether the account exists.
+     */
+    public function attempt(string $username, string $password, bool $rememberMe, string $ip, array $hookContext = []): array
+    {
+        $username = trim($username);
+        $throttle = $this->throttle();
+        $state = $throttle->checkAndRecord($username, $ip);
+        if ($state['limited']) {
+            $result = [
+                'status' => 'throttled',
+                'message' => 'Too many login attempts. Please try again later.',
+                'retry_after' => $state['retry_after'],
+            ];
+            $this->dispatchFailure($result, $username, $ip, $rememberMe, $state);
+            return $result;
+        }
+
+        // Extensions can reject a login before password verification — tenant
+        // resolution is the proven downstream example. The raw POST is offered
+        // to trusted server-side extensions because additional login fields
+        // belong to them; it contains the password and must never be logged.
+        // The rejection is still a login failure for observability and costs
+        // throttle budget like every other POST that reaches this service.
+        $formData = array_merge(
+            is_array($hookContext['form_data'] ?? null) ? $hookContext['form_data'] : [],
+            ['username' => $username, 'remember_me' => $rememberMe]
+        );
+        $preAuth = pk_apply_filter('auth.login.pre_auth', ['errors' => []], array_merge($hookContext, [
+            'kernel' => $this->kernel,
+            'form_data' => $formData,
+        ]));
+        // A malformed pre-auth gate is a broken security control, so it fails
+        // closed instead of silently meaning “no objections”.
+        if (!is_array($preAuth) || !is_array($preAuth['errors'] ?? null)) {
+            $preAuthErrors = ['The login could not be completed.'];
+        } else {
+            $preAuthErrors = array_values(array_filter(array_map('strval', $preAuth['errors'])));
+        }
+        if ($preAuthErrors !== []) {
+            $result = [
+                'status' => 'rejected',
+                'message' => $preAuthErrors[0],
+            ];
+            $this->dispatchFailure($result, $username, $ip, $rememberMe, $state);
+            return $result;
+        }
+
+        $account = $username === '' ? null : $this->findAccount($username);
+        $hash = $account !== null && $account['active'] && $account['password_hash'] !== ''
+            ? $account['password_hash']
+            : self::DUMMY_PASSWORD_HASH;
+        $verified = password_verify($password, $hash) && $account !== null && $account['active'];
+        if (!$verified) {
+            $result = [
+                'status' => 'failed',
+                'message' => 'The username or password is incorrect.',
+            ];
+            $this->dispatchFailure($result, $username, $ip, $rememberMe, $state);
+            return $result;
+        }
+
+        $user = UserDirectory::publicAccount($account);
+        $approval = pk_apply_filter('auth.login.approve', [
+            'approved' => true,
+            'message' => '',
+            'redirect' => '',
+        ], array_merge($hookContext, [
+            'kernel' => $this->kernel,
+            'account' => $user,
+            'remember_me' => $rememberMe,
+            'form_data' => $formData,
+        ]));
+        if (!is_array($approval) || ($approval['approved'] ?? false) !== true) {
+            $redirect = is_array($approval) && is_string($approval['redirect'] ?? null) ? $approval['redirect'] : '';
+            // Only a valid internal target can represent a deferred verification
+            // flow. An external or malformed redirect is a failed login instead;
+            // otherwise a broken extension could suppress failure observability.
+            $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirect));
+            $result = [
+                'status' => 'rejected',
+                'message' => trim((string)(is_array($approval) ? ($approval['message'] ?? '') : '')) ?: 'The login could not be completed.',
+                'redirect' => $redirect,
+            ];
+            // A rejection carrying a valid redirect is a deferred verification
+            // flow, not a failed authentication. The completing plugin is
+            // responsible for establishing the session through establishSession().
+            if ($redirect === '') {
+                $this->dispatchFailure($result, $username, $ip, $rememberMe, $state);
+            }
+            return $result;
+        }
+
+        return $this->establishAccountSession($account, $rememberMe, 'password', $ip, $hookContext);
+    }
+
+    /**
+     * Establish an authenticated session after a deferred verification flow.
+     *
+     * This is the supported completion point for trusted server-side plugins
+     * such as two-factor verification or account reactivation. It re-reads
+     * the account by stable id, refuses missing or inactive accounts, rotates
+     * the session id, and emits the same success hook as a password login.
+     * Callers must pass only non-secret hook context; credentials never belong
+     * in a deferred verification step.
+     */
+    public function establishSession(string $accountId, bool $rememberMe = false, string $source = 'extension', array $hookContext = []): ?array
+    {
+        $accountId = trim($accountId);
+        if ($accountId === '') {
+            return null;
+        }
+        $account = $this->findAccountById($accountId);
+        if ($account === null || !$account['active']) {
+            return null;
+        }
+        $ip = trim((string)($hookContext['ip'] ?? ''));
+        $result = $this->establishAccountSession($account, $rememberMe, $source, $ip, $hookContext);
+        return is_array($result['user'] ?? null) ? $result['user'] : null;
+    }
+
+    /**
+     * Re-stamp the current session after its own account credentials change.
+     *
+     * Password and role changes intentionally alter the revocation fingerprint
+     * so other sessions die. The session whose owner just completed that change
+     * may call this method in the same trusted workflow to adopt the new
+     * fingerprint instead of logging itself out. It is not a general refresh
+     * API: using it after someone else's change would weaken revocation.
+     */
+    public function restampSession(string $accountId): ?array
+    {
+        $payload = $this->sessions->authPayload();
+        if ($payload === null || (string)($payload['user']['id'] ?? '') !== trim($accountId)) {
+            return null;
+        }
+        $account = $this->findAccountById(trim($accountId));
+        if ($account === null || !$account['active']) {
+            $this->sessions->clearAuthentication();
+            return null;
+        }
+        $payload['user'] = UserDirectory::publicAccount($account);
+        $payload['fingerprint'] = $account['fingerprint'];
+        $payload['last_check'] = time();
+        $this->sessions->writeAuthPayload($payload);
+        return $payload['user'];
+    }
+
+    /** End only the authenticated identity, preserving unrelated feature session state. */
+    public function logout(): void
+    {
+        $this->sessions->clearAuthentication();
+    }
+
+    public function csrfToken(): string
+    {
+        return $this->sessions->csrfToken();
+    }
+
+    public function validateCsrf(mixed $token): bool
+    {
+        return $this->sessions->validateCsrf($token);
+    }
+
+    /** Operational read API for login-throttle state. */
+    public function throttleAttempts(): array
+    {
+        return $this->throttle()->attempts();
+    }
+
+    /** Create the authenticated session and emit the domain success event. */
+    private function establishAccountSession(array $account, bool $rememberMe, string $source, string $ip, array $hookContext): array
+    {
+        $user = UserDirectory::publicAccount($account);
+        $this->sessions->createAuthenticated($user, $account['fingerprint'], $rememberMe);
+        if ($ip !== '') {
+            $this->throttle()->recordSuccess((string)$account['username'], $ip);
+        }
+        pk_do_hook('auth.login.success', array_merge($hookContext, [
+            'kernel' => $this->kernel,
+            'user' => $user,
+            'remember_me' => $rememberMe,
+            'source' => $source,
+            'form_data' => array_merge(
+                is_array($hookContext['form_data'] ?? null) ? $hookContext['form_data'] : [],
+                ['username' => (string)$account['username'], 'remember_me' => $rememberMe]
+            ),
+        ]));
+        return [
+            'status' => 'success',
+            'user' => $user,
+        ];
+    }
+
+    /**
+     * Emit credential-failure observability without exposing secrets.
+     * The hook deliberately receives no request object, raw POST, form array,
+     * or password because all of those can carry the credential being tried.
+     */
+    private function dispatchFailure(array $result, string $username, string $ip, bool $rememberMe, array $throttleState): void
+    {
+        pk_do_hook('auth.login.failure', [
+            'kernel' => $this->kernel,
+            'username' => $username,
+            'ip' => $ip,
+            'status' => (string)($result['status'] ?? 'failed'),
+            'message' => (string)($result['message'] ?? ''),
+            'retry_after' => max(0, (int)($result['retry_after'] ?? 0)),
+            'remember_me' => $rememberMe,
+            'source' => 'password',
+            'throttle' => [
+                'pair_attempts' => (int)($throttleState['counts']['pair'] ?? 0),
+                'ip_attempts' => (int)($throttleState['counts']['ip'] ?? 0),
+                'global_attempts' => (int)($throttleState['counts']['global'] ?? 0),
+                'limited_buckets' => array_values(array_filter(array_map('strval', (array)($throttleState['buckets'] ?? [])))),
+            ],
+            'time' => time(),
+        ]);
+    }
+
+    /** Account lookup by username, with extension providers winning over config. */
+    private function findAccount(string $username): ?array
+    {
+        $provided = pk_apply_filter('auth.account.find', null, [
+            'kernel' => $this->kernel,
+            'username' => $username,
+        ]);
+        $account = UserDirectory::normalizeAccount($provided);
+        return $account ?? $this->directory->find($username);
+    }
+
+    /** Account lookup by stable id, used only for session revalidation. */
+    private function findAccountById(string $id): ?array
+    {
+        $provided = pk_apply_filter('auth.account.find_id', null, [
+            'kernel' => $this->kernel,
+            'id' => $id,
+        ]);
+        $account = UserDirectory::normalizeAccount($provided);
+        return $account ?? $this->directory->findById($id);
+    }
+
+    /** Construct the throttle lazily so read-only session checks never touch storage. */
+    private function throttle(): LoginThrottle
+    {
+        if ($this->throttle === null) {
+            $this->throttle = new LoginThrottle($this->kernel->root(), $this->config);
+        }
+        return $this->throttle;
+    }
+}

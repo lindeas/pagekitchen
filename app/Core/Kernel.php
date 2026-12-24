@@ -150,6 +150,33 @@ final class Kernel
     public function root(): string { return $this->root; }
     public function request(): ?Request { return $this->request; }
 
+    /**
+     * Shared feature-session contract for optional modules.
+     *
+     * Calling this method only describes the session; nothing starts until a
+     * feature calls `start()`. The cookie name is stable per installation and
+     * canonical site URL so independently deployed copies cannot read each
+     * other's feature state. Transport security follows the canonical HTTPS
+     * URL first, then the direct connection, rather than trusting a spoofable
+     * forwarded-proto header without a proxy trust decision.
+     */
+    public function session(): Session
+    {
+        $baseUrl = rtrim((string)$this->config->get('site.base_url', ''), '/');
+        $seed = $this->root . '|' . $baseUrl;
+        $server = $this->request?->server ?? $_SERVER;
+        $https = strtolower((string)(is_array($server) ? ($server['HTTPS'] ?? '') : ''));
+        $secure = str_starts_with(strtolower($baseUrl), 'https://')
+            || in_array($https, ['on', '1', 'true'], true)
+            || (int)(is_array($server) ? ($server['SERVER_PORT'] ?? 0) : 0) === 443;
+        $basePath = $this->request?->basePath ?? '';
+        return new Session(
+            'pk_' . substr(hash('sha256', $seed), 0, 24),
+            $basePath === '' ? '/' : $basePath,
+            $secure,
+        );
+    }
+
     /** Filtered site metadata for the active request, with config as the pre-boot fallback. */
     public function site(): array
     {

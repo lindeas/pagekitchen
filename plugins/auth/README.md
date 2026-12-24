@@ -1,0 +1,353 @@
+# Authentication plugin
+
+The `auth` plugin is PageKitchen's optional password-authentication module.
+It provides login and logout routes, hardened PHP session handling, CSRF
+protection, login throttling, a small account contract, and enforcement support
+for non-public plugin routes.
+
+It is disabled by default and has no database dependency. A basic static site
+does not load it, does not start an authentication session, and does not need
+SQLite, MariaDB, or any user table.
+
+The plugin is deliberately not a registration, profile, notification, or
+two-factor system. Those features belong to separate plugins and integrate
+through the contracts below.
+
+## Activation
+
+Enable the core capability and the plugin in `config/pagekitchen.conf.php`:
+
+```php
+'auth' => ['enabled' => true],
+'plugins' => ['enabled' => ['auth']],
+```
+
+Copy `plugins/auth/config.example.php` to:
+
+```text
+config/plugins/auth.conf.php
+```
+
+The secure code default is an empty account list: authentication can be
+enabled, but nobody can log in until an account provider exists. Configuration
+details belong to the plugin file, never to a plugin section in the main
+config file.
+
+The automatic navigation label intentionally stays `Log in` for every visitor.
+Making it depend on login state would require an identity check, and therefore
+a session, on every public page. The login page itself shows the authenticated
+state and logout form after login.
+
+## Configuration-backed accounts
+
+The dependency-free account directory reads owner-managed password hashes from
+`auth.users`:
+
+```php
+'users' => [
+    'admin' => [
+        'id' => 'admin',
+        'password_hash' => '$2y$...',
+        'display_name' => 'Site administrator',
+        'roles' => ['admin'],
+        'active' => true,
+        'data' => [],
+    ],
+],
+```
+
+Generate a hash with PHP and store only the hash:
+
+```bash
+read -s -p 'Password: ' password; printf '\n'; printf '%s' "$password" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT), PHP_EOL;'; unset password
+```
+
+This keeps the plaintext password out of shell history. Use a shell with a
+hidden-input `read` builtin, such as Bash.
+
+Entries may also be written as a list when each carries an explicit
+`username` key. Invalid entries are ignored. Duplicate ids keep the first
+entry.
+
+| Field           | Required | Meaning                                      |
+|-----------------|----------|----------------------------------------------|
+| `id`            | no       | stable opaque identity; defaults to username |
+| `username`      | yes      | login name, or the array key                 |
+| `password_hash` | yes      | hash accepted by `password_verify()`         |
+| `display_name`  | no       | label shown after login                      |
+| `roles`         | no       | authorization role names                     |
+| `active`        | no       | inactive accounts cannot log in              |
+| `data`          | no       | small provider-owned metadata array          |
+
+The `id` should not change when profile data changes. Session revocation does
+not depend on the id alone: the remembered fingerprint covers the password
+hash, active state, username, and roles. Changing any of them invalidates the
+session at its next revalidation.
+
+## External account providers
+
+Database-backed products normally keep accounts in product-owned schema. They
+do that in a separate downstream plugin; this plugin must not know their
+classes or tables. A provider declares a hard dependency on `auth` and answers
+one or both lookup filters:
+
+```json
+"requires": {
+  "plugins": ["auth"]
+}
+```
+
+```php
+pk_register_filter('auth.account.find', static function (mixed $account, array $context): mixed {
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof \PageKitchen\Core\Kernel
+        || $kernel->plugins()?->isLoaded('example-accounts') !== true) {
+        return $account;
+    }
+    // Return the normalized account shape for $context['username'], or leave
+    // $account/null unchanged when this provider does not know the name.
+    return $account;
+});
+
+pk_register_filter('auth.account.find_id', static function (mixed $account, array $context): mixed {
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof \PageKitchen\Core\Kernel
+        || $kernel->plugins()?->isLoaded('example-accounts') !== true) {
+        return $account;
+    }
+    // Return the account for $context['id']; needed for session revalidation.
+    return $account;
+});
+```
+
+The record must use the same normalized shape described above, including
+`password_hash` and `active`. The provider owns its schema, migrations, and
+lookup implementation. The neutral plugin still owns password verification,
+session creation, throttling, and revocation checks. Returning no record lets
+the configuration-backed directory act as a fallback. The per-kernel
+`isLoaded` guard matters because hook registration is process-global in tests
+and long-running PHP processes; without it one kernel's account provider could
+answer in another kernel where that provider is disabled.
+
+Because `find_id` is called during periodic revalidation, an external provider
+must implement it as well as `find`. Otherwise every authenticated session is
+revoked at the first revalidation. Temporary provider exceptions do not cause
+a mass logout; the session is retried on a later request.
+
+## Runtime access
+
+Consumers ask for the current user through the neutral filter:
+
+```php
+$user = pk_apply_filter('auth.user', null, ['kernel' => $kernel]);
+```
+
+The result is `null` or an array with `id`, `username`, `display_name`,
+`roles`, and `data`. Password hashes and revocation fingerprints are never
+exposed. When no provider is loaded the value stays `null` and optional
+integrations must accept that pass-through result.
+
+Calling this filter may start the authentication session. Static rendering
+does not call it speculatively; features should call it only when identity is
+required.
+
+## Route access enforcement
+
+Plugin routes remain public by default. A plugin route can require an
+authenticated user through its route definition:
+
+```php
+pk_register_plugin_route('example', 'example', [
+    'access' => 'authenticated',
+    'methods' => ['GET'],
+    'dispatcher' => $dispatcher,
+]);
+```
+
+Role requirements use the array form:
+
+```php
+'access' => [
+    'roles' => ['admin'],
+],
+```
+
+Unauthenticated GET and HEAD requests are redirected to the login page with a
+safe internal return path, including non-routing query parameters. Set
+`'redirect' => false` in the array form for machine endpoints that should
+receive a plain 403 instead. Authenticated users without a required role
+always receive 403. Core owns the enforcement point but no authentication
+mechanism: with no auth provider, every non-public route denies cleanly
+rather than failing open.
+
+The only string values are `public` and `authenticated`. The array form may
+contain only `role` (one string), `roles` (a list of strings), and `redirect`
+(a boolean). Unknown strings, unknown array keys, empty role names, and other
+shapes are rejected when the route is registered. In particular,
+`'access' => 'admin'` is invalid rather than meaning the admin role. When
+several roles are listed, any one matching role is sufficient. Role matching
+is case-sensitive and exact.
+
+The `auth.access` decision array has this shape:
+
+```php
+[
+    'allowed' => false,
+    'status' => 403,
+    'message' => 'Forbidden',
+    'redirect' => '',
+    'user' => null,
+]
+```
+
+Only the exact boolean `true` in `allowed` permits the route. Missing or
+malformed values deny. `status` must be a 4xx or 5xx integer. `redirect` is
+already deployment-specific when a provider supplies it; core does not treat
+it as a path or validate it as a public URL. Filters must therefore produce
+only trusted internal locations.
+
+## Login extension points
+
+These contracts exist so downstream products can restore proven tenant,
+two-factor, reactivation, and redirect behavior without editing the neutral
+plugin.
+
+| Hook                   | Type   | Purpose                                     |
+|------------------------|--------|---------------------------------------------|
+| `auth.login.pre_auth`  | filter | reject before password verification         |
+| `auth.login.approve`   | filter | defer or reject after valid credentials     |
+| `auth.login.success`   | action | observe or scope a completed login          |
+| `auth.login.failure`   | action | observe a credential or approval failure    |
+| `auth.login.redirect`  | filter | replace the final post-login location       |
+| `auth.logout`          | action | observe a completed logout                  |
+| `auth.account.find`    | filter | look up an account by username              |
+| `auth.account.find_id` | filter | look up an account by stable id             |
+
+`auth.login.pre_auth` receives and returns `['errors' => []]`; the first
+error is shown and the password is not checked. Tenant resolution is the
+proven use case. A malformed return value is a broken security control and
+fails closed with a generic error rather than silently allowing the login.
+
+`auth.login.approve` receives and returns:
+
+```php
+[
+    'approved' => true,
+    'message' => '',
+    'redirect' => '',
+]
+```
+
+A two-factor or reactivation plugin can store pending state, return
+`approved => false`, and supply an internal application path in `redirect`.
+External redirect URLs are refused; query parameters and fragments in the
+internal target are preserved. An external or malformed redirect is not a
+valid deferred flow: it becomes an observable login failure instead. If no
+redirect is given, `message` is shown as the login failure.
+
+A deferred login is not authenticated yet. After the downstream verification
+succeeds, the trusted verification plugin completes it through the service
+API:
+
+```php
+$user = AuthService::forKernel($kernel)->establishSession(
+    $accountId,
+    $rememberMe,
+    'two_factor',
+    ['request' => $request, 'ip' => $ip]
+);
+```
+
+The method re-reads the account by stable id, refuses missing or inactive
+accounts, rotates the session id, establishes authentication, and emits the
+normal success hook with the supplied source. It returns the public user or
+`null`. Pending verification state must be server-side session state owned by
+the verification plugin; a client-supplied account id is not proof that the
+password already matched.
+
+Password and role changes intentionally revoke other sessions. In the same
+trusted workflow that successfully changes the current account's password,
+call `restampSession($accountId)` so the acting user is not logged out at the
+next revalidation. Do not call it as a general refresh routine: using it
+after somebody else's change would weaken revocation.
+
+`auth.login.pre_auth`, `auth.login.approve`, and `auth.login.success` receive
+`form_data` with the username and remember-me choice but no password. They
+also receive `raw_post` because extension-owned login fields may be needed.
+It contains the password. Hook implementations must never log it, store it,
+or send it to a third party.
+
+`auth.login.success` runs after the authenticated session exists and before
+the redirect. Its context includes the public `user`, `remember_me`, and
+`source` (`password` or the deferred completion source). `auth.logout` runs
+after authentication state has been cleared and receives the last public user
+array when one existed.
+
+`auth.login.failure` observes throttled, pre-auth, wrong-credential, and
+non-deferred approval failures. Its context contains only safe metadata: `kernel`,
+`username`, `ip`, `status`, `message`, `retry_after`, `remember_me`,
+`source`, `time`, and `throttle` with `pair_attempts`, `ip_attempts`,
+`global_attempts`, and `limited_buckets`. It deliberately does not receive
+the password, raw POST, form data, or the request object. A deferred approval
+with a verification redirect is not a failure event.
+
+## Sessions and login protection
+
+- Sessions start only for authentication or for a feature that asks for the
+  current user. Public static pages do not pay that cost merely because the
+  plugin is enabled.
+- Authentication uses the neutral shared feature session provided by core.
+  Contact flashes, antispam nonces, and authentication state therefore coexist
+  below separate keys in one session instead of competing cookie contracts.
+- The shared cookie name is stable and installation-specific. Cookies are
+  `HttpOnly`, `SameSite=Lax`, secure when the canonical site URL or direct
+  connection is HTTPS, and narrowed to the deployment base path. If legacy or
+  downstream code has already opened the request's single PHP session under
+  another name, the shared contract resumes and hardens that session rather
+  than starting a second one.
+- Login rotates both the session id and the CSRF token, because either one may
+  have been issued in an attacker-fixed anonymous session. Sessions also
+  rotate periodically and expire after the configured idle lifetime. Logout
+  rotates them again.
+- "Remember me" extends only the configured idle lifetime and cookie
+  lifetime. It does not bypass revalidation. Server-side garbage-collection
+  lifetime is raised to cover the longest configured login lifetime.
+- Login and logout forms share a session CSRF token. Logout is POST-only.
+- Every password attempt is recorded and judged in one locked operation, so
+  parallel requests cannot pass a separate check before failures are written.
+  Budgets apply per username+IP pair, per aggregate IP, and globally. The file
+  store keeps opaque hashes, not raw usernames or addresses. Successful login
+  clears only the pair budget; aggregate IP and global cost remain.
+- Account revocation is checked periodically. Missing or inactive accounts,
+  password changes, and role changes invalidate the session.
+
+The reverse proxy boundary is deliberate: the client address is `REMOTE_ADDR`.
+A deployment behind a trusted proxy must normalize that server value in its
+own infrastructure rather than having authentication trust user-supplied
+forwarded headers.
+
+## Runtime state
+
+Login throttling writes `data/auth/login-attempts.json` by default. The path
+must stay below the private `data/` directory, and its real target must not
+escape that directory into `public_html` through a symlink. State is written
+through one locked file handle and pruned on use. Each bucket keeps only the
+newest timestamps needed for enforcement, and the pair/IP bucket count is
+capped; attacker-chosen usernames and addresses cannot grow the file without
+bound.
+
+`AuthService::throttleAttempts()` is the service read API for future
+operational interfaces. It returns `pairs`, `ips`, and `global` counts and
+timestamps keyed by opaque hashes; an admin interface must not parse the JSON
+file directly.
+
+## Boundaries
+
+- No database server, SQLite file, schema, or migration is required.
+- No user registration, password reset, profile editing, or user administration
+  is included.
+- No two-factor method is included; deferred approval is the integration seam.
+- No product tenant, organization, or domain logic belongs in this plugin.
+- Plugin bootstrap performs registration only and starts no session.
+- Static content remains available when authentication is disabled or when no
+  account provider is configured.

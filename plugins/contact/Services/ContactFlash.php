@@ -3,6 +3,8 @@
 
 namespace PageKitchen\Plugins\Contact\Services;
 
+use PageKitchen\Core\Session;
+
 /**
  * Session flash messages for the contact form.
  *
@@ -17,16 +19,16 @@ final class ContactFlash
 {
     private const FLASH_KEY = 'pagekitchen_contact_flash';
 
-    public static function set(string $type, string $message): void
+    public static function set(Session $session, string $type, string $message): void
     {
-        self::startSession();
+        $session->start();
         $_SESSION[self::FLASH_KEY] = ['type' => $type, 'message' => $message];
     }
 
     /** Return the pending flash once, so it is not shown again on later pages. */
-    public static function consume(): array
+    public static function consume(Session $session): array
     {
-        self::startSession();
+        $session->start();
         $flash = $_SESSION[self::FLASH_KEY] ?? null;
         unset($_SESSION[self::FLASH_KEY]);
         if (!is_array($flash)) {
@@ -36,22 +38,5 @@ final class ContactFlash
             'type' => (string)($flash['type'] ?? ''),
             'message' => (string)($flash['message'] ?? ''),
         ];
-    }
-
-    private static function startSession(): void
-    {
-        if (session_status() !== PHP_SESSION_NONE) {
-            return;
-        }
-        $server = $_SERVER;
-        $https = strtolower((string)($server['HTTPS'] ?? ''));
-        session_set_cookie_params([
-            'lifetime' => 0,
-            'path' => '/',
-            'secure' => in_array($https, ['on', '1', 'true'], true),
-            'httponly' => true,
-            'samesite' => 'Lax',
-        ]);
-        session_start();
     }
 }

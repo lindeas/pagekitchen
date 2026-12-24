@@ -21,6 +21,7 @@ The initial kernel now includes:
 - routed theme/plugin asset serving
 - optional contact-form plugin with CSRF protection and configurable delivery
 - optional database plugin with lazy shared PDO connections
+- optional authentication plugin with hardened shared sessions and no database dependency
 - dynamic sitemap and robots endpoints
 - bundled documentation and starter content
 - fast standalone core smoke tests
@@ -45,7 +46,7 @@ Copy and edit local configuration when needed:
 cp config/pagekitchen.conf.php.example config/pagekitchen.conf.php
 ```
 
-The contact page is optional and is enabled through the bundled contact plugin; see [plugins/contact/README.md](plugins/contact/README.md). Database-backed extensions can use the optional database plugin; see [plugins/database/README.md](plugins/database/README.md).
+The contact page is optional and is enabled through the bundled contact plugin; see [plugins/contact/README.md](plugins/contact/README.md). Database-backed extensions can use the optional database plugin; see [plugins/database/README.md](plugins/database/README.md). Password authentication is optional and database-independent; see [plugins/auth/README.md](plugins/auth/README.md).
 
 ## Testing
 

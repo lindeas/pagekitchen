@@ -116,6 +116,7 @@ to simulate web-server state. Keep that simulation explicit in the test.
 |--------------------------------|-----------------------------------------------------------------|
 | `AntispamPluginTest`           | tokens, throttle, scorer, quarantine, captcha, dependencies     |
 | `AssetServingTest`             | routed assets, traversal and source protection                  |
+| `AuthPluginTest`               | login, logout, CSRF, throttling, route access, providers        |
 | `BreadcrumbsTest`              | trail building, slug fallback, plugin shadowing, stylesheets    |
 | `ConfigConsistencyTest`        | example/defaults key parity, secure capability defaults         |
 | `ContactPluginTest`            | contact end-to-end, delivery, antispam integration              |

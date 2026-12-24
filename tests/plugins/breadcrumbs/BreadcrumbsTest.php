@@ -154,11 +154,9 @@ function requestPath(string $root, string $path): string
     return $response->body();
 }
 
-// The disabled scenario must run first: plugins bootstrap through
-// `require_once`, so once an enabled kernel has booted in this process the
-// filter stays registered for every later kernel regardless of configuration.
-// The runner isolates each test file in its own process, which is what makes
-// this ordering a valid substitute for real per-request isolation.
+// The disabled scenario also runs first as a control. Hook registration is
+// process-global after the enabled kernel boots, so the final cross-kernel
+// assertions below prove that per-kernel ownership guards do the isolation.
 $rootOff = makeBreadcrumbsApp(false);
 $html = requestPath($rootOff, '/services/installation');
 ok(!str_contains($html, 'class="breadcrumbs"'), 'disabled plugin renders nothing');
@@ -184,9 +182,9 @@ ok(str_contains($html, '>Legal</a>'), 'content-less intermediate segment falls b
 $html = requestPath($root, '/');
 ok(!str_contains($html, 'class="breadcrumbs"'), 'homepage renders no trail');
 
-// The control scenario must run before any contact-enabled kernel boots:
-// plugin route registration is process-global, so once the contact plugin
-// loads, its prefix stays owned for the rest of this process.
+// Run the control before any contact-enabled kernel boots as well. After the
+// shadowing scenario, the same assertion is repeated to prove process-global
+// registration no longer changes ownership in a contact-disabled kernel.
 $html = requestPath($root, '/contact');
 ok(str_contains($html, '<li aria-current="page">Shadowed content title</li>'), 'content-owned page keeps its content title in the trail');
 
@@ -195,6 +193,16 @@ $html = requestPath($rootShadow, '/contact');
 ok(str_contains($html, 'class="breadcrumbs"'), 'plugin-owned page still renders a trail');
 ok(str_contains($html, '<li aria-current="page">Contact</li>'), 'plugin-owned trail label comes from the humanized slug');
 ok(!str_contains($html, 'Shadowed content title'), 'shadowed content title never leaks into the plugin page');
+
+// Once contact has booted anywhere in this process its hook and route
+// registration remain process-global. Kernels where the plugins are not
+// loaded must still behave as if those registrations do not exist.
+$html = requestPath($rootOff, '/services/installation');
+ok(!str_contains($html, 'class="breadcrumbs"'), 'breadcrumbs output does not leak into a later disabled kernel');
+ok(!str_contains($html, 'breadcrumbs.css'), 'breadcrumbs assets do not leak into a later disabled kernel');
+
+$html = requestPath($root, '/contact');
+ok(str_contains($html, '<li aria-current="page">Shadowed content title</li>'), 'contact route registration does not relabel content in a contact-disabled kernel');
 
 echo "Results: {$passed} passed, {$failed} failed\n";
 ob_end_flush();

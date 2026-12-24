@@ -1,0 +1,10 @@
+{
+  "name": "auth",
+  "version": "1.0.0",
+  "description": "Optional password authentication with hardened sessions, account-provider filters, login throttling, and route access integration",
+  "requires": {
+    "database": false,
+    "auth": true,
+    "plugins": []
+  }
+}

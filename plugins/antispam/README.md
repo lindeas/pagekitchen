@@ -93,6 +93,10 @@ is fully active with no configuration at all. The keys:
 
 Details:
 
+- `throttle_store` and `quarantine_store` hold private runtime data. Writers
+  refuse any path that resolves inside `public_html`, including through a
+  symlink. An unsafe throttle store fails open without persisting state;
+  unsafe quarantine entries are not written.
 - `trusted_proxies` matters when the site sits behind a reverse proxy or CDN.
   Without it, throttling keys on the proxy's address and one bot exhausts the
   budget of all visitors at once. Forwarded headers are honored only when the
@@ -106,6 +110,9 @@ Details:
   each nonce, so legitimate retries after a validation error are never
   punished. Bots that keep one session per message are still stopped cold;
   patient bots are the throttle's job in every design.
+- Nonces use the shared feature session provided by `$kernel->session()`.
+  They start it only when a protected form is rendered or submitted, and they
+  coexist with contact flashes and authentication state below separate keys.
 
 ## Operational state
 

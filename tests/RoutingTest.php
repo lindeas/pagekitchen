@@ -15,9 +15,7 @@ require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once __DIR__ . '/test-support.php';
 
 use PageKitchen\Core\Kernel;
-use PageKitchen\Core\PluginRouteRegistry;
 use PageKitchen\Core\Request;
-use PageKitchen\Core\Response;
 
 $passed = 0;
 $failed = 0;
@@ -109,10 +107,17 @@ ok(isset($response->headers()['Content-Security-Policy']), 'successful responses
 $response = $kernel->handle(new Request('GET', '/old', [], [], []));
 ok($response->status() === 301 && ($response->headers()['Location'] ?? '') === '/?page=about', 'internal redirect stays in query mode');
 
-PluginRouteRegistry::register('fixture', 'services', [
+mkdir($root . '/plugins/fixture', 0777, true);
+file_put_contents($root . '/plugins/fixture/plugin.json', json_encode(['name' => 'fixture', 'requires' => []]));
+file_put_contents($root . '/plugins/fixture/bootstrap.php', <<<'PHP'
+<?php
+use PageKitchen\Core\Response;
+pk_register_plugin_route('fixture', 'services', [
     'methods' => ['GET'],
     'dispatcher' => fn(string $action, array $context): Response => new Response('plugin:' . $action, 200),
 ]);
+PHP);
+$kernel->plugins()->load('fixture');
 $response = $kernel->handle(new Request('GET', '/services/example-service', [], [], []));
 ok($response->status() === 200 && $response->body() === 'plugin:example-service', 'plugin prefix beats broad content catch-all');
 

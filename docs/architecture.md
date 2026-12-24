@@ -18,6 +18,10 @@ These principles govern presentation and feature behavior. They exist so that th
 
 **Database access is an opt-in service, never boot machinery.** The core capability flag only permits a database provider; it is not connection configuration. Connection details belong to the provider plugin, connections are lazy, and consumers use the generic `database.connection` filter rather than making core depend on a database class. Static rendering must never connect, migrate, or fail merely because an enabled database is unused or broken.
 
+**Authentication is an opt-in service, never boot machinery.** Core owns neutral identity and access decision points, but it does not know users, passwords, account storage, or login policy. Authentication details belong to the explicitly enabled provider plugin; sessions start only when identity is actually needed, and protected routes must deny cleanly when no provider exists rather than failing open.
+
+**Feature sessions are shared, narrow, and explicit.** Core never starts a PHP session for static rendering, but when an optional feature truly needs one it uses the neutral `$kernel->session()` contract rather than inventing cookie parameters. One installation-scoped session can hold separate feature keys for contact flashes, antispam nonces, and authentication. This avoids competing plugin session names and cookie paths while preserving the rule that no session exists until a feature asks for one.
+
 ## Layers
 
 - **Controllers** handle HTTP input and return responses.
@@ -27,7 +31,7 @@ These principles govern presentation and feature behavior. They exist so that th
 
 ## Boot model
 
-Public static requests do not initialize a database, auth session, migrations, or cron services. Optional modules and plugins must declare and enforce their own requirements. A plugin may start a narrow feature session, as the contact and antispam plugins do for flash messages and nonces, without making sessions a static-core dependency.
+Public static requests do not initialize a database, auth session, migrations, or cron services. Optional modules and plugins must declare and enforce their own requirements. A plugin may start the shared feature session, as the contact and antispam plugins do for flash messages and nonces, without making sessions a static-core dependency.
 
 Plugins load once per kernel: web requests load them during dispatch, while CLI tooling — migration runners, maintenance scripts — loads them explicitly through `$kernel->loadPlugins()` before using plugin-provided services. This is safe outside a request only because plugin bootstrap files are registration-only by contract; bootstrap must never start sessions, open connections, or mutate state.
 
@@ -38,6 +42,14 @@ Plugins load once per kernel: web requests load them during dispatch, while CLI 
 The static core owns zero database tables, and the connection provider owns zero application tables. The future migration runner owns only its ledger table. Every other table has exactly one documented owner. Plugin-owned schema lives in `plugins/<name>/database/migrations/` with its canonical `plugins/<name>/database/schema.sql`; application/product-owned schema lives in `database/migrations/` with `database/schema.sql`. A migration may create or change only tables owned by the same source. Cross-plugin table references require a declared hard dependency and a target table documented as stable schema API.
 
 Schema mutation is never part of plugin bootstrap or a web request. Migrations are forward-only, explicit CLI work, and their ordering must respect plugin dependencies rather than relying on timestamps across independent owners. The future runner must record checksums and source ownership so existing downstream migration history can be adopted without rerunning completed migrations.
+
+## Authentication and account ownership
+
+`auth.enabled` is a core capability switch and defaults to false. It permits an authentication provider; it is not account, password, session, or login configuration. Those details belong to the provider plugin's own configuration file. Static rendering must never start an authentication session merely because the capability or provider is enabled.
+
+Core owns two neutral boundaries: the `auth.user` service filter answers with the current public user array or `null`, and non-public plugin route access is enforced through that value plus the `auth.access` decision filter. Core does not know how identity is established. With no provider, protected routes deny cleanly. Providers may refine redirection, role, or policy decisions through `auth.access` without changing core.
+
+The bundled `auth` plugin is the reference provider. It owns password verification, login/logout transport, CSRF protection, throttling, and authenticated state inside the shared feature session. Its dependency-free account directory reads owner-managed password hashes from plugin configuration. Database-backed products replace account lookup through `auth.account.find` and `auth.account.find_id`; their account schema and migrations remain product-owned, so authentication itself has no mandatory database dependency. Registration, password reset, profiles, notifications, two-factor methods, tenants, and user administration are separate plugin concerns with documented lifecycle hooks and completion APIs rather than hidden core behavior.
 
 ## Plugins and themes
 
@@ -61,11 +73,13 @@ The default `query` route mode accepts legacy-compatible query URLs such as `?pa
 
 Plugins are discovered from `plugins/<name>/plugin.json`, load when listed in `plugins.enabled` or pulled in as hard dependencies, and are skipped when declared capabilities such as database or auth are disabled. Hard plugin dependencies declared as `requires.plugins` load automatically ahead of the dependent, and the dependent is skipped when one cannot load. Plugin classes use `PageKitchen\Plugins\<Name>\...` and map to the plugin directory, so plugins can keep their own controllers, services, and views instead of placing feature code in core.
 
+Hook and route registration is process-global in tests, CLI tooling, and long-running PHP processes. Kernel ownership is therefore explicit at runtime: core dispatches a plugin prefix only when the owning plugin is loaded for the current kernel, and plugin hook callbacks must make the same `isLoaded` check before acting. Process-global registration is an implementation constraint, never permission for one kernel's enabled plugins to leak into another kernel.
+
 **Plugins are independent of each other and of core.** Core files never mention a plugin by name; integration points are generic hooks, filters, and placeholders. Cross-plugin coupling exists only when a manifest declares it, and optional integration belongs behind hooks — fire a documented filter and accept the pass-through default when nothing listens — never behind class references that break in the other plugin's absence. The bundled pair demonstrates the pattern: `contact` fires the `antispam.*` hook contract at its decision points and works unprotected when nothing answers, while `antispam` implements the contract without knowing contact exists. Reusable protection therefore serves every future form — and eventually core itself — without being copied into each consumer.
 
 **Plugin configuration is plugin-owned.** A deployment configures a plugin in `config/plugins/<name>.conf.php`, never in the main config file, and each plugin ships a `config.example.php` documenting its keys. Every key carries a secure code default so protection does not depend on configuration existing. The layered reader merges the plugin file under the top-level key named after the plugin, so code reads `antispam.min_fill_seconds` regardless of which file supplied it.
 
-The bundled `contact` plugin is the reference feature plugin. It owns the contact route and form implementation, starts a PHP session only when the contact page is used — the static core itself still does not require sessions — and delivers through PHP `mail()` or a development file spool. The bundled `antispam` plugin is the reference protection service plugin: no routes, no pages, a documented hook contract implementing layered spam protection. The bundled `database` plugin is the reference infrastructure service plugin: it supplies only the lazy shared PDO connection contract and owns no schema. Both service plugins are documented in their own READMEs.
+The bundled `contact` plugin is the reference feature plugin. It owns the contact route and form implementation, starts the shared feature session only when the contact page is used — the static core itself still does not require sessions — and delivers through PHP `mail()` or a development file spool. The bundled `antispam` plugin is the reference protection service plugin: no routes, no pages, a documented hook contract implementing layered spam protection. The bundled `database` plugin is the reference infrastructure service plugin: it supplies only the lazy shared PDO connection contract and owns no schema. The bundled `auth` plugin is the reference identity service plugin: optional password authentication and route access integration with no mandatory database. The service plugins are documented in their own READMEs.
 
 Plugin bootstrap helpers use the `pk_` prefix. Legacy downstream helper names are a downstream compatibility concern and are not part of the neutral core contract. The full authoring contract — manifest, bootstrap, hooks, routes, views, assets, configuration ownership — lives in `plugins/README.md`; content authoring in `docs/content-authoring.md`; theme authoring in `themes/README.md`.
 

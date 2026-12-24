@@ -36,7 +36,7 @@ The plugin appends its page to the main navigation automatically — a contact f
 ## Transports
 
 - `mail` sends through PHP's configured `mail()` transport. Use this for production when the host has working outgoing mail.
-- `file` writes complete messages below `contact.spool`. Use this for local development and tests. The default `data/contact-mail` directory is runtime data and must not be committed. The spool contains private messages and must never be placed below `public_html`.
+- `file` writes complete messages below `contact.spool`. Use this for local development and tests. The default `data/contact-mail` directory is runtime data and must not be committed. The spool contains private messages and must never be placed below `public_html` or resolve into it through a symlink.
 
 `recipient` must be a valid email address. `from` may be empty; the plugin then derives a simple `no-reply` address from `site.base_url`.
 
@@ -54,5 +54,6 @@ What remains here is what belongs to the form itself: server-side validation,
 single-line header fields that cannot carry CR/LF characters, the visitor's
 address used only as `Reply-To` and never as `From`, and a session flash
 message after successful delivery so a browser refresh cannot silently send
-the same message again. Sessions are started only when the contact form is
-used; the static core still does not require sessions.
+the same message again. The flash uses the shared feature session provided by
+`$kernel->session()` and is started only when the contact form is used; the
+static core still does not require sessions.

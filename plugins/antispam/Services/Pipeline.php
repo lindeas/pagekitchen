@@ -3,6 +3,8 @@
 
 namespace PageKitchen\Plugins\Antispam\Services;
 
+use PageKitchen\Core\Session;
+
 /**
  * The anti-spam decision pipeline behind the plugin's hook contract.
  *
@@ -36,8 +38,7 @@ final class Pipeline
     public function __construct(
         private string $appRoot,
         private array $config,
-        private bool $secureCookies = false,
-        private string $cookiePath = '/',
+        private Session $session,
     ) {}
 
     /** HTML the integrating form renders inside its <form>: protection fields. */
@@ -150,8 +151,7 @@ final class Pipeline
     private function tokens(): Tokens
     {
         return new Tokens(
-            $this->secureCookies,
-            $this->cookiePath,
+            $this->session,
             max(0, (int)($this->config['min_fill_seconds'] ?? 4)),
             max(60, (int)($this->config['max_token_age_seconds'] ?? 7200)),
         );

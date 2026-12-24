@@ -1,0 +1,24 @@
+<section class="content-page auth-page">
+<?php // Same breadcrumb insertion point the core page templates use. ?>
+    <?= $breadcrumbs ?? '' ?>
+    <h1>Log in</h1>
+<?php if (($notice ?? '') !== ''): ?>
+    <p class="notice notice-<?= htmlspecialchars($notice_type ?: 'info', ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8') ?></p>
+<?php endif; ?>
+<?php if (is_array($user ?? null)): ?>
+    <p>You are logged in as <strong><?= htmlspecialchars((string)($user['display_name'] ?? $user['username'] ?? ''), ENT_QUOTES, 'UTF-8') ?></strong>.</p>
+    <form method="post" action="<?= htmlspecialchars($url_for('logout'), ENT_QUOTES, 'UTF-8') ?>" class="auth-logout-form">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? '', ENT_QUOTES, 'UTF-8') ?>">
+        <button type="submit">Log out</button>
+    </form>
+<?php else: ?>
+    <form method="post" action="<?= htmlspecialchars($url_for('login'), ENT_QUOTES, 'UTF-8') ?>" class="stacked-form auth-form">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? '', ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" name="redirect" value="<?= htmlspecialchars($redirect ?? '', ENT_QUOTES, 'UTF-8') ?>">
+        <label for="auth-username">Username <input type="text" id="auth-username" name="username" value="<?= htmlspecialchars($username ?? '', ENT_QUOTES, 'UTF-8') ?>" required maxlength="190" autocomplete="username"></label>
+        <label for="auth-password">Password <input type="password" id="auth-password" name="password" required maxlength="1024" autocomplete="current-password"></label>
+        <label for="auth-remember" class="auth-remember"><input type="checkbox" id="auth-remember" name="remember_me" value="1"> Remember me</label>
+        <button type="submit">Log in</button>
+    </form>
+<?php endif; ?>
+</section>

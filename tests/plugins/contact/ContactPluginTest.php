@@ -26,6 +26,7 @@ use PageKitchen\Core\Kernel;
 use PageKitchen\Core\PluginRouteRegistry;
 use PageKitchen\Core\Request;
 use PageKitchen\Plugins\Contact\Services\ContactMailer;
+use PageKitchen\Plugins\Contact\Services\ContactPaths;
 
 $passed = 0;
 $failed = 0;
@@ -309,6 +310,10 @@ $publicSpoolMailer = new ContactMailer($root, [
     'spool' => 'data/../public_html/contact-mail',
 ], ['name' => 'Fixture', 'base_url' => 'http://localhost']);
 ok(!$publicSpoolMailer->send(validContactPost('')), 'file transport refuses a public spool path');
+
+mkdir($root . '/public_html/spool-target', 0777, true);
+symlink($root . '/public_html/spool-target', $root . '/spool-link');
+ok(ContactPaths::isPublicPath($root, $root . '/spool-link/message.txt'), 'spool path helper resolves symlinks into public_html');
 
 $response = $kernel->handle(new Request('GET', '/contact/extra', [], [], []));
 ok($response->status() === 404, 'unknown contact action is not found');

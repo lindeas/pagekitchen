@@ -1,0 +1,17 @@
+/* Neutral defaults for the authentication plugin's own controls. Colors and
+   typography intentionally inherit from the active theme. */
+.auth-form .auth-remember {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.auth-form .auth-remember input {
+    width: auto;
+    margin: 0;
+}
+
+.auth-logout-form button,
+.auth-form button {
+    cursor: pointer;
+}

@@ -18,15 +18,20 @@
 
 // The default stylesheet is small and theme-neutral: colors inherit and
 // emphasis comes from structure and weight, so it sits correctly on any theme.
-pk_register_filter('assets.styles', static function (array $styles): array {
-    $styles[] = pk_plugin_asset_path('breadcrumbs', 'assets/breadcrumbs.css');
+pk_register_filter('assets.styles', static function (array $styles, array $context): array {
+    $kernel = $context['kernel'] ?? null;
+    if ($kernel instanceof \PageKitchen\Core\Kernel && $kernel->plugins()?->isLoaded('breadcrumbs') === true) {
+        $styles[] = pk_plugin_asset_path('breadcrumbs', 'assets/breadcrumbs.css');
+    }
     return $styles;
 });
 
 pk_register_filter('layout.breadcrumbs', static function (string $html, array $context): string {
     $kernel = $context['kernel'] ?? null;
     $request = $context['request'] ?? null;
-    if (!$kernel instanceof \PageKitchen\Core\Kernel || !$request instanceof \PageKitchen\Core\Request) {
+    if (!$kernel instanceof \PageKitchen\Core\Kernel
+        || !$request instanceof \PageKitchen\Core\Request
+        || $kernel->plugins()?->isLoaded('breadcrumbs') !== true) {
         return $html;
     }
 
@@ -41,7 +46,11 @@ pk_register_filter('layout.breadcrumbs', static function (string $html, array $c
     // the repository anyway would borrow the title of a shadowed content page
     // for a page the visitor is not actually looking at; the humanized slug
     // is the honest label for plugin-owned trails.
-    $pluginOwned = \PageKitchen\Core\PluginRouteRegistry::match($path) !== null;
+    $pluginMatch = \PageKitchen\Core\PluginRouteRegistry::match($path);
+    $pluginOwner = is_array($pluginMatch['definition'] ?? null)
+        ? (string)($pluginMatch['definition']['plugin'] ?? '')
+        : '';
+    $pluginOwned = $pluginOwner !== '' && $kernel->plugins()?->isLoaded($pluginOwner) === true;
 
     $segments = explode('/', $path);
     $items = [];

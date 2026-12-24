@@ -42,6 +42,7 @@ Then edit `config/pagekitchen.conf.php` — at minimum the site name, slogan, an
 cp plugins/contact/config.example.php config/plugins/contact.conf.php
 cp plugins/antispam/config.example.php config/plugins/antispam.conf.php
 cp plugins/database/config.example.php config/plugins/database.conf.php
+cp plugins/auth/config.example.php config/plugins/auth.conf.php
 
 # The sync tooling, renamed after the deployment — the scripts derive the
 # product name from their file name, so the rename is functional, not cosmetic.
@@ -52,7 +53,7 @@ chmod +x mysite-sync.sh mysite-sync-local.sh mysite-overlay-core.sh
 cp docs/downstream-sync.md docs/mysite-sync.md
 ```
 
-The database plugin additionally needs `'database' => ['enabled' => true]` in the main configuration and an existing SQLite file or server database before any feature asks for a connection; see `plugins/database/README.md`.
+The database plugin additionally needs `'database' => ['enabled' => true]` in the main configuration and an existing SQLite file or server database before any feature asks for a connection; see `plugins/database/README.md`. The authentication plugin likewise needs `'auth' => ['enabled' => true]`; its account configuration or external provider plugin must exist before anyone can log in, but no database is required by the neutral provider itself.
 
 Edit `docs/mysite-sync.md` to replace the remote placeholders. Verify before the first push:
 

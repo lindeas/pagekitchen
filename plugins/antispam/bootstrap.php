@@ -30,20 +30,16 @@ use PageKitchen\Plugins\Antispam\Services\Pipeline;
 /** Build the pipeline for the current request from kernel state. */
 function antispam_pipeline(Kernel $kernel): Pipeline
 {
-    $server = $kernel->request()?->server ?? [];
-    $https = strtolower((string)($server['HTTPS'] ?? ''));
-    $basePath = trim((string)($kernel->request()?->basePath ?? ''), '/');
     return new Pipeline(
         $kernel->root(),
         (array)$kernel->config()->get('antispam', []),
-        in_array($https, ['on', '1', 'true'], true),
-        $basePath === '' ? '/' : '/' . $basePath,
+        $kernel->session(),
     );
 }
 
 pk_register_filter('antispam.fields', static function (string $html, array $context): string {
     $kernel = $context['kernel'] ?? null;
-    if (!$kernel instanceof Kernel) {
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('antispam') !== true) {
         return $html;
     }
     return $html . antispam_pipeline($kernel)->formFields();
@@ -51,7 +47,7 @@ pk_register_filter('antispam.fields', static function (string $html, array $cont
 
 pk_register_filter('antispam.gate', static function (array $verdict, array $context): array {
     $kernel = $context['kernel'] ?? null;
-    if (!$kernel instanceof Kernel || ($verdict['verdict'] ?? 'pass') !== 'pass') {
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('antispam') !== true || ($verdict['verdict'] ?? 'pass') !== 'pass') {
         return $verdict;
     }
     $post = (array)($context['post'] ?? []);
@@ -61,7 +57,7 @@ pk_register_filter('antispam.gate', static function (array $verdict, array $cont
 
 pk_register_filter('antispam.screen', static function (array $verdict, array $context): array {
     $kernel = $context['kernel'] ?? null;
-    if (!$kernel instanceof Kernel || ($verdict['verdict'] ?? 'pass') !== 'pass') {
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('antispam') !== true || ($verdict['verdict'] ?? 'pass') !== 'pass') {
         return $verdict;
     }
     $post = (array)($context['post'] ?? []);
@@ -77,7 +73,7 @@ pk_register_filter('antispam.screen', static function (array $verdict, array $co
 // through untouched.
 pk_register_filter('security.headers', static function (array $headers, array $context): array {
     $kernel = $context['kernel'] ?? null;
-    if (!$kernel instanceof Kernel) {
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('antispam') !== true) {
         return $headers;
     }
     $captcha = antispam_pipeline($kernel)->captcha();
@@ -99,7 +95,10 @@ pk_register_filter('security.headers', static function (array $headers, array $c
 
 // The honeypot field must be invisible without inline styles, which the
 // content security policy forbids, so the hiding rules ship as a stylesheet.
-pk_register_filter('assets.styles', static function (array $styles): array {
-    $styles[] = pk_plugin_asset_path('antispam', 'assets/antispam.css');
+pk_register_filter('assets.styles', static function (array $styles, array $context): array {
+    $kernel = $context['kernel'] ?? null;
+    if ($kernel instanceof Kernel && $kernel->plugins()?->isLoaded('antispam') === true) {
+        $styles[] = pk_plugin_asset_path('antispam', 'assets/antispam.css');
+    }
     return $styles;
 });

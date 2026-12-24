@@ -1,6 +1,7 @@
 <?php
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 use PageKitchen\Plugins\Contact\Controllers\ContactController;
 
@@ -21,7 +22,7 @@ use PageKitchen\Plugins\Contact\Controllers\ContactController;
 // pointing at the contact path — is never duplicated.
 pk_register_filter('navigation.items', static function (array $items, array $context): array {
     $kernel = $context['kernel'] ?? null;
-    if (!$kernel instanceof \PageKitchen\Core\Kernel) {
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('contact') !== true) {
         return $items;
     }
     $label = trim((string)$kernel->config()->get('contact.navigation_label', 'Contact'));

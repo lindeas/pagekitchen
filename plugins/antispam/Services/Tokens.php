@@ -3,6 +3,8 @@
 
 namespace PageKitchen\Plugins\Antispam\Services;
 
+use PageKitchen\Core\Session;
+
 /**
  * Session-backed interaction proof for protected forms.
  *
@@ -33,8 +35,7 @@ final class Tokens
      * @param callable|null $clock Injectable clock for tests; returns a unix timestamp.
      */
     public function __construct(
-        private bool $secureCookies,
-        private string $cookiePath = '/',
+        private Session $session,
         private int $minFillSeconds = 4,
         private int $maxTokenAgeSeconds = 7200,
         private $clock = null,
@@ -134,16 +135,6 @@ final class Tokens
 
     private function startSession(): void
     {
-        if (session_status() !== PHP_SESSION_NONE) {
-            return;
-        }
-        session_set_cookie_params([
-            'lifetime' => 0,
-            'path' => $this->cookiePath === '' ? '/' : $this->cookiePath,
-            'secure' => $this->secureCookies,
-            'httponly' => true,
-            'samesite' => 'Lax',
-        ]);
-        session_start();
+        $this->session->start(max(7200, $this->maxTokenAgeSeconds));
     }
 }

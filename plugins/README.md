@@ -6,13 +6,16 @@ neutral default presentation so its feature works and looks complete before
 any theme knows it exists. Plugins are optional and are never required for a
 static website.
 
-Four bundled plugins are the reference implementations. `breadcrumbs` is the
+Five bundled plugins are the reference implementations. `breadcrumbs` is the
 small complete example: one filter, one asset, no state. `contact` is the
 full example: a route with a controller, services, views, configuration, and
 private runtime state. `antispam` is the protection-service example: no routes
 and no pages, a hook contract other plugins consume without coupling.
 `database` is the infrastructure-service example: a lazy shared connection
-contract with no schema and no bootstrap-time side effects.
+contract with no schema and no bootstrap-time side effects. `auth` is the
+identity-service example: optional authentication, shared feature sessions,
+account provider filters, and route access integration without a database
+dependency.
 
 ## Authoring principles
 
@@ -106,6 +109,24 @@ database connections, or mutate schema: CLI loading must stay side-effect-free,
 and schema changes belong to explicit migration tooling with owner-specific
 migration locations.
 
+Hook and route registration is process-global in tests, CLI tools, and any
+long-running PHP process. Core refuses to dispatch a route unless the owning
+plugin is loaded for the current kernel, but hook callbacks receive no such
+automatic isolation. Every plugin callback that uses a kernel must therefore
+check `$kernel->plugins()?->isLoaded('<plugin>') === true` before acting.
+This guard is part of the plugin boundary, not an optimization.
+
+## Shared feature sessions
+
+The static core never starts a session speculatively. A feature that truly
+needs one must use `$kernel->session()` rather than choosing its own session
+name, cookie path, or cookie flags. The returned object describes one neutral
+installation-scoped session shared by features such as contact flashes,
+antispam nonces, and authentication; calling `start()` is still the feature's
+explicit decision. Features keep their data below their own session keys.
+This contract prevents independent plugin cookie parameters from fragmenting
+or erasing each other's state.
+
 ## The `pk_` API
 
 Procedural helpers exposed to bootstraps, defined in `app/plugin-api.php`:
@@ -167,7 +188,12 @@ equal specificity. Entries are internal route paths built with
 on every page, keep plugin assets small and neutral.
 
 ```php
-pk_register_filter('assets.styles', static function (array $styles): array {
+pk_register_filter('assets.styles', static function (array $styles, array $context): array {
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof \PageKitchen\Core\Kernel
+        || $kernel->plugins()?->isLoaded('example') !== true) {
+        return $styles;
+    }
     $styles[] = pk_plugin_asset_path('example', 'assets/example.css');
     return $styles;
 });
@@ -175,10 +201,14 @@ pk_register_filter('assets.styles', static function (array $styles): array {
 
 ### Filters — services
 
-| Hook                            | Value                        | Controls           |
-|---------------------------------|------------------------------|--------------------|
-| `database.connection`           | `PDO`/`null`, initial `null` | shared lazy PDO    |
-| `database.connection.pdo_class` | `PDO::class` or subclass     | PDO implementation |
+| Hook                            | Value                    | Controls                 |
+|---------------------------------|--------------------------|--------------------------|
+| `database.connection`           | `PDO`/`null`             | shared lazy PDO          |
+| `database.connection.pdo_class` | `PDO::class` or subclass | PDO implementation       |
+| `auth.user`                     | user array/`null`        | current identity         |
+| `auth.access`                   | decision array           | protected route decision |
+| `auth.account.find`             | account/`null`           | username lookup          |
+| `auth.account.find_id`          | account/`null`           | session revalidation     |
 
 `database.connection` is a service contract rather than a page-rendering
 hook. Call it only inside code paths that truly need a database, passing the
@@ -190,6 +220,15 @@ rendering and bootstrap code must not call it speculatively.
 `database.connection.pdo_class` is the construction-time seam for extensions
 that need a constructor-compatible `PDO` subclass; because construction is
 lazy, even a later-bootstrapped extension can register it before first use.
+
+`auth.user` is the neutral identity contract. Call it only in code paths that
+truly need identity, because an authentication provider may start a session to
+answer it. `auth.access` is the decision refinement point core applies to
+non-public plugin routes; features do not call it directly. The two account
+lookup filters are extension seams for database-backed account providers. They
+are internal authentication contracts, carry password hashes only inside the
+server process, and must never be exposed as page output. The bundled `auth`
+plugin README defines the normalized account shape and login lifecycle hooks.
 
 ### Filters — layout and security
 
@@ -229,9 +268,19 @@ to the dispatcher as `$action`; deeper segments arrive as
 dispatcher must return a `PageKitchen\Core\Response`. Segments `assets` and
 `resources` are reserved for core and cannot be registered.
 
-The registry carries an `access` key defaulting to `public`. Enforcement of
-anything beyond public access is the future authentication module's concern;
-do not build plugin-local access checks against it yet.
+The registry carries an `access` key defaulting to `public`. The only string
+alternative is `authenticated`; role and redirect policy use the validated
+array form documented in the bundled auth plugin README. Unknown strings or
+array keys are rejected at registration instead of silently meaning “any
+authenticated user”. Core enforces non-public routes through the neutral
+`auth.user` and `auth.access` filters: with no authentication provider the
+route denies cleanly rather than failing open. Plugins must use this central
+contract instead of inventing plugin-local session checks.
+
+A registered prefix also dispatches only when its owning plugin is loaded for
+the current kernel. This matters in tests, CLI tooling, and long-running PHP
+processes where registration is process-global: one kernel enabling a plugin
+must not make its routes live in another kernel where the plugin is disabled.
 
 Routing precedence across the whole application: configured redirects first,
 exact routes second, registered plugin prefixes third, `{slug}` content
@@ -299,9 +348,11 @@ settings. Those service details always belong to the providing plugin's own
 configuration file even when capability and plugin share the same top-level
 name.
 
-Private runtime state (spools, logs, throttle stores) belongs below `data/`
-and must never resolve inside `public_html`; the contact plugin's
-`ContactPaths` guard is the reference boundary check.
+Private runtime state (spools, logs, throttle stores) belongs in private
+storage: `data/` by default or an explicitly configured private absolute
+path. It must never resolve inside `public_html`, including through a
+symlink. The contact plugin's `ContactPaths` guard is the reference boundary
+check.
 
 ## Operational state
 
@@ -328,3 +379,4 @@ testable without network access. The test contract itself is in
 - `antispam` — layered anti-spam protection any form can use through its hook contract: single-use nonces, throttling, honeypot, content scoring with a quarantine log, optional captcha. See [antispam/README.md](antispam/README.md).
 - `breadcrumbs` — Home › section › page trail derived from the URL hierarchy, with a theme-neutral default stylesheet. See [breadcrumbs/README.md](breadcrumbs/README.md).
 - `database` — optional lazy PDO connection provider for database-backed plugins, with explicit SQLite/MySQL/MariaDB configuration and no schema of its own. See [database/README.md](database/README.md).
+- `auth` — optional password authentication with configuration-backed or externally provided accounts, shared feature sessions, login throttling, and protected-route integration. See [auth/README.md](auth/README.md).

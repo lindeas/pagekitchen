@@ -39,7 +39,7 @@ final class ContactController
 
     private function show(): Response
     {
-        $flash = ContactFlash::consume();
+        $flash = ContactFlash::consume($this->kernel->session());
         return $this->render(200, $flash['type'], $flash['message'], [], $this->emptyValues());
     }
 
@@ -58,7 +58,7 @@ final class ContactController
             'post' => $post,
         ]);
         if (($gate['verdict'] ?? 'pass') === 'drop') {
-            ContactFlash::set('success', 'Your message has been sent. We will get back to you soon.');
+            ContactFlash::set($this->kernel->session(), 'success', 'Your message has been sent. We will get back to you soon.');
             return $this->redirectToContact();
         }
         if (($gate['verdict'] ?? 'pass') !== 'pass') {
@@ -108,7 +108,7 @@ final class ContactController
             return $this->render(500, 'error', 'Your message could not be sent. Please try again later.', [], $values);
         }
 
-        ContactFlash::set('success', 'Your message has been sent. We will get back to you soon.');
+        ContactFlash::set($this->kernel->session(), 'success', 'Your message has been sent. We will get back to you soon.');
         return $this->redirectToContact();
     }
 

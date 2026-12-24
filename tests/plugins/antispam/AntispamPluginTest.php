@@ -21,6 +21,7 @@ require_once dirname(__DIR__, 2) . '/test-support.php';
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\PluginRouteRegistry;
 use PageKitchen\Core\Request;
+use PageKitchen\Core\Session;
 use PageKitchen\Plugins\Antispam\Services\Captcha;
 use PageKitchen\Plugins\Antispam\Services\ClientIp;
 use PageKitchen\Plugins\Antispam\Services\Pipeline;
@@ -57,7 +58,7 @@ $root = tempRoot('pk-antispam-test');
 // --- Tokens: nonce pool behavior with an injected clock -------------------
 
 $clock = 100000;
-$tokens = new Tokens(false, '/', 4, 7200, static function () use (&$clock): int {
+$tokens = new Tokens(new Session('pk_antispam_test'), 4, 7200, static function () use (&$clock): int {
     return $clock;
 });
 $_SESSION['pagekitchen_antispam_nonces'] = [];
@@ -83,7 +84,7 @@ ok($tokens->consumeToken(bin2hex(random_bytes(32)))['reason'] === 'invalid', 'fo
 // field in two seconds is human behavior, not bot behavior.
 $_SESSION = [];
 $clock = 300000;
-$retryTokens = new Tokens(false, '/', 4, 7200, static function () use (&$clock): int {
+$retryTokens = new Tokens(new Session('pk_antispam_test'), 4, 7200, static function () use (&$clock): int {
     return $clock;
 });
 $first = $retryTokens->token();
@@ -124,6 +125,14 @@ ok($allowed, 'throttle: zero caps disable the checks');
 $refused = new Throttle($root, ['throttle_store' => 'public_html/throttle.json']);
 ok($refused->checkAndRecord('10.0.0.1')['ok'], 'throttle: web-accessible store path is refused and fails open');
 ok(!is_file($root . '/public_html/throttle.json'), 'throttle: refused store is never written');
+
+if (!is_dir($root . '/public_html')) {
+    mkdir($root . '/public_html', 0777, true);
+}
+symlink($root . '/public_html', $root . '/data/public-throttle');
+$symlinkRefused = new Throttle($root, ['throttle_store' => 'data/public-throttle/symlinked-throttle.json']);
+ok($symlinkRefused->checkAndRecord('10.0.0.1')['ok'], 'throttle: store symlinked into public_html is refused and fails open');
+ok(!is_file($root . '/public_html/symlinked-throttle.json'), 'throttle: symlinked store is never written');
 
 $statsThrottle = new Throttle($root, ['throttle_store' => 'data/stats-throttle.json'], static function () use (&$throttleClock): int {
     return $throttleClock;
@@ -179,6 +188,12 @@ $utf8Quarantine->add(['name' => "Bad \xC3\x28 bytes", 'message' => "\xFF\xFE bro
 $utf8Entries = $utf8Quarantine->entries();
 ok(count($utf8Entries) === 1 && $utf8Entries[0]['fields']['name'] !== '', 'quarantine entry survives invalid UTF-8 in the payload');
 
+mkdir($root . '/public_html/quarantine-target', 0777, true);
+symlink($root . '/public_html/quarantine-target', $root . '/data/public-quarantine');
+$symlinkQuarantine = new Quarantine($root, ['quarantine_store' => 'data/public-quarantine/q.log']);
+ok(!$symlinkQuarantine->add(['name' => 'Hidden', 'message' => 'secret'], ['test'], 1, '10.0.0.1'), 'quarantine store symlinked into public_html is refused');
+ok(!is_file($root . '/public_html/quarantine-target/q.log'), 'quarantine symlinked store is never written');
+
 // --- ClientIp: the spoofable-header trap in both directions ---------------
 
 $direct = ClientIp::resolve(['REMOTE_ADDR' => '10.0.0.5'], []);
@@ -232,7 +247,7 @@ ok(!$captchaHalf->enabled(), 'captcha stays disabled without both keys');
 
 $_SESSION = [];
 $pipelineClock = time();
-$pipeline = new Pipeline($root, ['min_fill_seconds' => 0, 'rate_limit_per_ip' => 0, 'rate_limit_global' => 0]);
+$pipeline = new Pipeline($root, ['min_fill_seconds' => 0, 'rate_limit_per_ip' => 0, 'rate_limit_global' => 0], new Session('pk_antispam_test'));
 $fields = $pipeline->formFields();
 ok(str_contains($fields, 'name="as_token"'), 'pipeline: form fields carry the nonce input');
 ok(str_contains($fields, 'name="website"'), 'pipeline: form fields carry the honeypot');
