@@ -116,6 +116,28 @@ final class AuthController
         $request = $this->kernel->request();
         $redirectCandidate = $request?->query['redirect'] ?? $request?->post['redirect'] ?? '';
         $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirectCandidate));
+
+        // Extension slots exist only on the credential form, never on the
+        // authenticated session page. Submitted values are offered back so
+        // extension fields re-populate after a failed attempt — minus the
+        // password, which is never re-rendered, and the CSRF token, which is
+        // re-generated per response and worthless to a re-populating field.
+        $slots = ['fields' => '', 'controls' => '', 'links' => ''];
+        if ($user === null) {
+            $formValues = is_array($request?->post) ? $request->post : [];
+            unset($formValues['password'], $formValues['csrf_token']);
+            $slotContext = [
+                'kernel' => $this->kernel,
+                'request' => $request,
+                'form_values' => $formValues,
+                'username' => $username,
+            ];
+            foreach (array_keys($slots) as $slot) {
+                $html = pk_apply_filter('auth.login.form.' . $slot, '', $slotContext);
+                $slots[$slot] = is_string($html) ? $html : '';
+            }
+        }
+
         $content = $this->kernel->view()->renderPlugin('auth', 'login', [
             'user' => $user,
             'notice' => $notice,
@@ -123,6 +145,9 @@ final class AuthController
             'username' => $username,
             'csrf_token' => $service->csrfToken(),
             'redirect' => $redirect,
+            'extension_fields' => $slots['fields'],
+            'extension_controls' => $slots['controls'],
+            'extension_links' => $slots['links'],
             'url_for' => fn(string $path = ''): string => $this->kernel->urlFor($path),
         ]);
         $body = $this->kernel->view()->renderPartial('layouts/base', [

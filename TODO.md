@@ -45,7 +45,7 @@
 7. 🔴 **Implement registration in the account plugin** — validation, throttling, non-enumerating responses, expiring single-use email verification, and account creation through the users provider. Skip cleanly when the provider or required mail delivery is unavailable.
 8. 🔴 **Extract neutral notifications plugin** — package reusable notification behavior separately from core authentication and email delivery. Include security notices for password, two-factor, passkey, and remember-token changes.
 38. ✅ **Implement the users provider plugin** — mutable database-backed accounts with stable ids, lowercase case-insensitive usernames, optional unique emails, roles, and activation state, integrated with the neutral authentication contract so password, role, and activation mutations revoke sessions by fingerprint. Owns its schema and migrations, exposes public-safe account service filters, provisions the initial administrator through its operator CLI, and skips cleanly when the database capability or plugin is unavailable.
-39. 🔴 **Add the login form extension contract** — let trusted plugins render extra fields, links, and client-side login controls without template overrides, and pass their values through documented lifecycle hooks. This is required for tenant-style fields, recovery links, passkey sign-in, and future login extensions.
+39. ✅ **Add the login form extension contract** — trusted plugins render extra input fields, alternative sign-in controls, and recovery or registration links through three documented HTML slots without template overrides. Submitted values re-populate after failed attempts minus the password and CSRF token, slots never render on the authenticated session page, and malformed output is dropped rather than echoed or fatal.
 40. 🔴 **Implement persistent remember-me tokens** — replace reliance on long-lived PHP session files with rotating selector/validator tokens, cloned-cookie detection with token-family revocation, and invalidation on logout or credential change. Use private static-first storage by default and database-backed storage when the users provider is active.
 41. 🔴 **Implement TOTP in the auth-methods plugin** — enrollment, verification, backup codes, throttled deferred-login completion, configurable enforcement, and management integration. Require the users provider and skip cleanly without it.
 42. 🔴 **Implement passkeys in the auth-methods plugin** — dependency-free WebAuthn registration and sign-in ceremonies with relying-party and origin validation, user verification, throttled expiring single-use challenges, counter-based replay protection, device naming, and credential management. Require the users provider and skip cleanly without it.
@@ -76,4 +76,4 @@
 ---
 
 Total 49
-Done: 20 + 4 to verify · Pending: 25
+Done: 21 + 4 to verify · Pending: 24

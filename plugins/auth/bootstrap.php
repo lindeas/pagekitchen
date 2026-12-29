@@ -31,6 +31,12 @@ use PageKitchen\Plugins\Auth\Services\RedirectTarget;
  *       password login. auth.login.success and auth.login.failure are action
  *       events emitted by AuthService. The full schemas live in this plugin's
  *       README because they are provider contracts rather than core hooks.
+ *
+ *   auth.login.form.fields / auth.login.form.controls / auth.login.form.links
+ *       — filters: append trusted HTML to the login form slots. They are
+ *       consumed by the controller, not registered here; the README documents
+ *       placement, the form-values re-population contract, and the rule that
+ *       slots never render on the authenticated session page.
  */
 
 // A reachable login flow needs a visible entry point by default. An empty

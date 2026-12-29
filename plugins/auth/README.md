@@ -218,24 +218,27 @@ only trusted internal locations.
 
 ## Login extension points
 
-These contracts exist so downstream products can restore proven tenant,
-two-factor, reactivation, and redirect behavior without editing the neutral
-plugin.
+These contracts exist so downstream products can restore proven
+multi-field sign-in, two-factor, reactivation, and redirect behavior without
+editing the neutral plugin.
 
-| Hook                   | Type   | Purpose                                     |
-|------------------------|--------|---------------------------------------------|
-| `auth.login.pre_auth`  | filter | reject before password verification         |
-| `auth.login.approve`   | filter | defer or reject after valid credentials     |
-| `auth.login.success`   | action | observe or scope a completed login          |
-| `auth.login.failure`   | action | observe a credential or approval failure    |
-| `auth.login.redirect`  | filter | replace the final post-login location       |
-| `auth.logout`          | action | observe a completed logout                  |
-| `auth.account.find`    | filter | look up an account by username              |
-| `auth.account.find_id` | filter | look up an account by stable id             |
+| Hook                       | Type   | Purpose                                  |
+|----------------------------|--------|------------------------------------------|
+| `auth.login.pre_auth`      | filter | reject before password verification      |
+| `auth.login.approve`       | filter | defer or reject after valid credentials  |
+| `auth.login.success`       | action | observe or scope a completed login       |
+| `auth.login.failure`       | action | observe a credential or approval failure |
+| `auth.login.redirect`      | filter | replace the final post-login location    |
+| `auth.login.form.fields`   | filter | render extra credential input fields     |
+| `auth.login.form.controls` | filter | render alternative sign-in controls      |
+| `auth.login.form.links`    | filter | render recovery and registration links   |
+| `auth.logout`              | action | observe a completed logout               |
+| `auth.account.find`        | filter | look up an account by username           |
+| `auth.account.find_id`     | filter | look up an account by stable id          |
 
 `auth.login.pre_auth` receives and returns `['errors' => []]`; the first
-error is shown and the password is not checked. Tenant resolution is the
-proven use case. A malformed return value is a broken security control and
+error is shown and the password is not checked. Rejecting a sign-in
+based on an additional form field is the proven use case. A malformed return value is a broken security control and
 fails closed with a generic error rather than silently allowing the login.
 
 `auth.login.approve` receives and returns:
@@ -301,6 +304,46 @@ non-deferred approval failures. Its context contains only safe metadata: `kernel
 the password, raw POST, form data, or the request object. A deferred approval
 with a verification redirect is not a failure event.
 
+## Login form rendering slots
+
+Extensions add fields and controls to the login form through three HTML
+filters, never through template overrides. Each receives the accumulated
+HTML string and returns it with its own markup appended:
+
+```php
+pk_register_filter('auth.login.form.fields', static function (string $html, array $context): string {
+    $organization = htmlspecialchars((string)($context['form_values']['organization'] ?? ''), ENT_QUOTES, 'UTF-8');
+    return $html . '<label>Organization <input type="text" name="organization" value="' . $organization . '"></label>';
+});
+```
+
+- `auth.login.form.fields` renders inside the form with the credential
+  inputs, before the remember-me row. Use it for additional sign-in inputs
+  such as an organization code.
+- `auth.login.form.controls` renders inside the form after the submit
+  button. Use it for alternative sign-in controls such as a passkey button;
+  client-side scripts arrive through the global `assets.scripts` filter.
+- `auth.login.form.links` renders after the form. Use it for recovery and
+  registration links. It is outside the form so an extension can never
+  shadow or replace the credential controls.
+
+Every slot receives the `kernel`, the `request`, the re-populated `username`,
+and `form_values` — the submitted POST data minus the password and the CSRF
+token, so extension fields re-populate after a failed attempt exactly like
+the username does. Extension inputs submit with the form like any other
+field; their values reach the lifecycle hooks through `form_data` and
+`raw_post` as documented above, so a slot and its pre-auth consumer are two
+ends of the same field. Slots render only on the credential form; the
+authenticated session page never runs them. The emitted HTML is trusted:
+filters run as server-side plugin code and their output is not escaped, so
+extension values interpolated into markup must be escaped by the extension
+itself. A filter chain whose final value is not a string renders nothing —
+a broken extension must not take the credential controls down with it.
+Themes overriding the login view must echo `$extension_fields`,
+`$extension_controls`, and `$extension_links` in their documented positions;
+an override that drops them silently disables every login extension on the
+site.
+
 ## Sessions and login protection
 
 - Sessions start only for authentication or for a feature that asks for the
@@ -359,7 +402,7 @@ file directly.
 - No user registration, password reset, profile editing, or user administration
   is included.
 - No two-factor method is included; deferred approval is the integration seam.
-- No product tenant, organization, or domain logic belongs in this plugin.
+- No product-specific account scoping or domain logic belongs in this plugin.
 - Plugin bootstrap performs registration only and starts no session.
 - Static content remains available when authentication is disabled or when no
   account provider is configured.

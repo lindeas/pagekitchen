@@ -140,8 +140,9 @@ final class AuthService
             return $result;
         }
 
-        // Extensions can reject a login before password verification — tenant
-        // resolution is the proven downstream example. The raw POST is offered
+        // Extensions can reject a login before password verification — an
+        // additional sign-in field failing its own check is the proven use
+        // case. The raw POST is offered
         // to trusted server-side extensions because additional login fields
         // belong to them; it contains the password and must never be logged.
         // The rejection is still a login failure for observability and costs

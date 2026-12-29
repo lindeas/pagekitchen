@@ -167,6 +167,20 @@ addGuardPlugin($root, 'guardrole', ['roles' => ['admin']]);
 addGuardPlugin($root, 'guardpost', 'authenticated', ['POST']);
 addGuardPlugin($root, 'guardapi', ['roles' => ['admin'], 'redirect' => false]);
 $kernel = Kernel::boot($root);
+// Login form extension slots are registered before the whole login flow so
+// the original authenticated phase exercises them too. They are additive
+// trusted HTML and must never break the core credential controls.
+$slotContexts = [];
+foreach (['fields', 'controls', 'links'] as $slotName) {
+    pk_register_filter('auth.login.form.' . $slotName, static function (string $html, array $context) use (&$slotContexts, $slotName): string {
+        $slotContexts[$slotName][] = $context;
+        return $html . '<div class="slot-' . $slotName . '">x</div>';
+    });
+}
+pk_register_filter('auth.login.form.fields', static function (string $html, array $context): string {
+    $organization = htmlspecialchars((string)($context['form_values']['organization'] ?? ''), ENT_QUOTES, 'UTF-8');
+    return $html . '<input type="text" name="organization" value="' . $organization . '">';
+});
 $staticResponse = $kernel->handle(new Request('GET', '/', [], [], []));
 ok($staticResponse->status() === 200, 'enabled auth leaves static page rendering intact');
 ok(in_array('auth', array_keys($kernel->plugins()->loaded()), true), 'auth plugin loads when explicitly enabled');
@@ -315,6 +329,7 @@ $_SESSION['pagekitchen_auth']['user']['roles'] = ['admin'];
 
 $accountPage = $kernel->handle(new Request('GET', '/login', [], [], []));
 ok(str_contains($accountPage->body(), 'You are logged in as'), 'login page shows authenticated state');
+ok(!str_contains($accountPage->body(), 'slot-fields') && !str_contains($accountPage->body(), 'slot-links'), 'authenticated session page renders no extension slots');
 ok(str_contains($accountPage->body(), 'action="/?page=logout"'), 'authenticated login page offers the logout form');
 
 // A changed revocation fingerprint simulates a password or role change. The
@@ -740,6 +755,40 @@ $spoofedEvent = end($proxyEvents) ?: [];
 ok($spoofedClient->status() === 403 && ($spoofedEvent['ip'] ?? '') === '203.0.113.77',
     'an untrusted peer cannot borrow a throttled identity through a forged header');
 
+// --- Login form extension contract: fields, controls, links, values -------
+
+$slottedLoginPage = $kernel->handle(new Request('GET', '/login', [], [], []));
+ok($slottedLoginPage->status() === 200, 'login page renders with extension slots registered');
+ok(str_contains($slottedLoginPage->body(), 'slot-fields'), 'extension fields render inside the form');
+ok(str_contains($slottedLoginPage->body(), 'slot-controls'), 'extension controls render inside the form');
+ok(str_contains($slottedLoginPage->body(), 'slot-links'), 'extension links render on the login page');
+$fieldsPos = strpos($slottedLoginPage->body(), 'slot-fields');
+$rememberPos = strpos($slottedLoginPage->body(), 'auth-remember');
+$submitPos = strpos($slottedLoginPage->body(), '>Log in</button>');
+$controlsPos = strpos($slottedLoginPage->body(), 'slot-controls');
+$formEndPos = strpos($slottedLoginPage->body(), '</form>');
+$linksPos = strpos($slottedLoginPage->body(), 'slot-links');
+ok($fieldsPos !== false && $rememberPos !== false && $fieldsPos < $rememberPos, 'extension fields sit before the remember-me row');
+ok($controlsPos !== false && $submitPos !== false && $controlsPos > $submitPos && $controlsPos < $formEndPos, 'extension controls sit after the submit button inside the form');
+ok($linksPos !== false && $formEndPos !== false && $linksPos > $formEndPos, 'extension links render outside the form');
+
+$slotContext = ($slotContexts['fields'][0] ?? []);
+ok(($slotContext['kernel'] ?? null) instanceof Kernel, 'slot filters receive the kernel');
+
+$slottedCsrf = authCsrf($slottedLoginPage);
+$organizationPost = $kernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $slottedCsrf,
+    'username' => 'missing',
+    'password' => 'wrong-secret',
+    'organization' => 'acme',
+], ['REMOTE_ADDR' => '203.0.113.66']));
+ok(str_contains($organizationPost->body(), 'value="acme"'), 'extension fields re-populate after a failed attempt');
+$failedSlotContext = end($slotContexts['fields']) ?: [];
+$failedFormValues = is_array($failedSlotContext['form_values'] ?? null) ? $failedSlotContext['form_values'] : [];
+ok(($failedFormValues['organization'] ?? '') === 'acme', 'slot context carries the submitted extension values');
+ok(!array_key_exists('password', $failedFormValues), 'slot context never carries the password');
+ok(!array_key_exists('csrf_token', $failedFormValues), 'slot context never carries the CSRF token');
+
 $isolatedRoot = makeAuthApp(false, [], $baseAuthConfig);
 $isolatedKernel = Kernel::boot($isolatedRoot);
 $isolatedKernel->handle(new Request('GET', '/', [], [], []));
@@ -766,6 +815,13 @@ ok($brokenPreauthLogin->status() === 403
     && str_contains($brokenPreauthLogin->body(), 'login could not be completed')
     && pk_apply_filter('auth.user', null, ['kernel' => $externalKernel]) === null,
     'malformed pre-auth decisions fail closed');
+
+// A malformed slot result is dropped rather than fatal or echoed. This runs
+// last because hook registration cannot be withdrawn.
+pk_register_filter('auth.login.form.fields', static fn(): array => ['broken']);
+$brokenSlotPage = $kernel->handle(new Request('GET', '/login', [], [], []));
+ok($brokenSlotPage->status() === 200 && !str_contains($brokenSlotPage->body(), 'slot-fields'), 'malformed extension slot output is dropped, not echoed or fatal');
+ok(!str_contains($brokenSlotPage->body(), 'Array'), 'a malformed slot array is never echoed into the page');
 
 clearAuthSessionState();
 PluginRouteRegistry::reset();

@@ -17,8 +17,17 @@
         <input type="hidden" name="redirect" value="<?= htmlspecialchars($redirect ?? '', ENT_QUOTES, 'UTF-8') ?>">
         <label for="auth-username">Username <input type="text" id="auth-username" name="username" value="<?= htmlspecialchars($username ?? '', ENT_QUOTES, 'UTF-8') ?>" required maxlength="190" autocomplete="username"></label>
         <label for="auth-password">Password <input type="password" id="auth-password" name="password" required maxlength="1024" autocomplete="current-password"></label>
+<?php // Trusted extension HTML: additional credential input fields render
+// with the inputs, before the remember-me row. ?>
+        <?= $extension_fields ?? '' ?>
         <label for="auth-remember" class="auth-remember"><input type="checkbox" id="auth-remember" name="remember_me" value="1"> Remember me</label>
         <button type="submit">Log in</button>
+<?php // Trusted extension HTML: alternative sign-in controls (passkey
+// buttons and similar) render after the submit control inside the form. ?>
+        <?= $extension_controls ?? '' ?>
     </form>
+<?php // Trusted extension HTML: recovery and registration links render
+// outside the form so they can never shadow the credential controls. ?>
+    <?= $extension_links ?? '' ?>
 <?php endif; ?>
 </section>
