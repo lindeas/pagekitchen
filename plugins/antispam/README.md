@@ -88,7 +88,6 @@ is fully active with no configuration at all. The keys:
 | `quarantine_store`      | `data/antispam-quarantine.log` | quarantine log file                       |
 | `spam_keywords`         | a conservative built-in list   | case-insensitive keyword list             |
 | `spam_score_threshold`  | 4                              | scoring threshold, 0 disables scoring     |
-| `trusted_proxies`       | `[]`                           | IPs/CIDRs of trusted reverse proxies      |
 | `captcha`               | empty                          | `provider`, `site_key`, `secret_key`      |
 
 Details:
@@ -97,11 +96,11 @@ Details:
   refuse any path that resolves inside `public_html`, including through a
   symlink. An unsafe throttle store fails open without persisting state;
   unsafe quarantine entries are not written.
-- `trusted_proxies` matters when the site sits behind a reverse proxy or CDN.
-  Without it, throttling keys on the proxy's address and one bot exhausts the
-  budget of all visitors at once. Forwarded headers are honored only when the
-  direct peer is a configured trusted proxy; anything else would let clients
-  spoof their way around the throttle.
+- Client addresses resolve through the core trusted-proxy boundary
+  (`request.trusted_proxies` in the main configuration). Behind a reverse
+  proxy or CDN that list is required for the per-IP cap to mean anything:
+  without it throttling keys on the proxy's address and one bot exhausts the
+  budget of all visitors at once.
 - Captcha supports `turnstile`, `hcaptcha`, and `recaptcha`. Enabling it loads
   third-party JavaScript and trades away the no-JavaScript baseline for the
   form — it is the escape hatch for persistent targeted spam, off by default.

@@ -156,25 +156,59 @@ final class Kernel
      * Calling this method only describes the session; nothing starts until a
      * feature calls `start()`. The cookie name is stable per installation and
      * canonical site URL so independently deployed copies cannot read each
-     * other's feature state. Transport security follows the canonical HTTPS
-     * URL first, then the direct connection, rather than trusting a spoofable
-     * forwarded-proto header without a proxy trust decision.
+     * other's feature state. Transport security resolves through the trusted
+     * proxy boundary, so a forwarded-proto claim counts only when the direct
+     * peer is a configured trusted proxy.
      */
     public function session(): Session
     {
         $baseUrl = rtrim((string)$this->config->get('site.base_url', ''), '/');
         $seed = $this->root . '|' . $baseUrl;
-        $server = $this->request?->server ?? $_SERVER;
-        $https = strtolower((string)(is_array($server) ? ($server['HTTPS'] ?? '') : ''));
-        $secure = str_starts_with(strtolower($baseUrl), 'https://')
-            || in_array($https, ['on', '1', 'true'], true)
-            || (int)(is_array($server) ? ($server['SERVER_PORT'] ?? 0) : 0) === 443;
+        $secure = $this->isSecureConnection();
         $basePath = $this->request?->basePath ?? '';
         return new Session(
             'pk_' . substr(hash('sha256', $seed), 0, 24),
             $basePath === '' ? '/' : $basePath,
             $secure,
         );
+    }
+
+    /**
+     * The real client address of the active request, resolved through the
+     * trusted proxy boundary. Throttling, audit metadata, and access lists
+     * must use this rather than REMOTE_ADDR: behind a reverse proxy the direct
+     * peer is identical for every visitor, while an ungated forwarded header
+     * is attacker-controlled. Both failure modes disappear here.
+     */
+    public function clientIp(): string
+    {
+        $server = $this->request?->server ?? $_SERVER;
+        return ClientConnection::ip(
+            is_array($server) ? $server : [],
+            $this->trustedProxies(),
+        );
+    }
+
+    /**
+     * Whether the active request arrived over a secure transport, as far as
+     * the server can tell. The canonical HTTPS base URL is authoritative;
+     * forwarded-proto claims count only through a trusted proxy.
+     */
+    public function isSecureConnection(): bool
+    {
+        $server = $this->request?->server ?? $_SERVER;
+        return ClientConnection::isSecure(
+            is_array($server) ? $server : [],
+            $this->trustedProxies(),
+            (string)$this->config->get('site.base_url', ''),
+        );
+    }
+
+    /** The configured trusted reverse proxies, always a list. */
+    public function trustedProxies(): array
+    {
+        $proxies = $this->config->get('request.trusted_proxies', []);
+        return is_array($proxies) ? $proxies : [];
     }
 
     /** Filtered site metadata for the active request, with config as the pre-boot fallback. */

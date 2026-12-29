@@ -92,7 +92,20 @@ Database-backed accounts are optional. When a feature needs them, enable the dat
 
 The contact page is supplied by the optional `contact` plugin rather than the static core. Enable `contact` in `plugins.enabled` and configure delivery in `config/plugins/contact.conf.php` — the plugin ships `config.example.php` as the template. Use `mail` only when the host has working outgoing mail through PHP; otherwise use `file` during development and inspect the configured spool directory. The default spool below `data/` is runtime data and is ignored by git.
 
-Production forms should also enable the `antispam` plugin; without it the form delivers completely unprotected. Its configuration lives in `config/plugins/antispam.conf.php` and needs nothing to start — the code defaults are secure — but a deployment behind a reverse proxy or CDN must list its proxy addresses in `trusted_proxies` or the per-IP throttle keys on one shared proxy address. The throttle and quarantine stores also live below `data/`, so the directory must be writable by the web server; the quarantine log is the review trail for rejected spam and is worth a look after tuning thresholds. See `plugins/antispam/README.md` for the exact configuration shape.
+Production forms should also enable the `antispam` plugin; without it the form delivers completely unprotected. Its configuration lives in `config/plugins/antispam.conf.php` and needs nothing to start — the code defaults are secure. A deployment behind a reverse proxy or CDN must configure the core trusted-proxy list described below or the per-IP throttle keys on one shared proxy address. The throttle and quarantine stores also live below `data/`, so the directory must be writable by the web server; the quarantine log is the review trail for rejected spam and is worth a look after tuning thresholds. See `plugins/antispam/README.md` for the exact configuration shape.
+
+## Reverse proxy deployments
+
+A site behind a reverse proxy, load balancer, or CDN sees every request arrive from the proxy's address. Client-supplied `X-Forwarded-*` headers then carry the real client, but they are just as easily supplied by an attacker talking to the site directly, so PageKitchen ignores them entirely unless the direct peer is trusted. The trust decision is one core configuration key:
+
+```php
+'request' => ['trusted_proxies' => ['10.0.0.2', '2001:db8:1::1']],
+```
+
+List exactly the addresses or CIDR ranges of the proxies in front of the site — no more. One proxy means its exact addresses; use a range only for a genuinely dynamic pool, sized to the pool. Requests arriving through a trusted peer resolve the real client by walking the forwarded chain right-to-left to the first non-trusted hop, and a trusted `X-Forwarded-Proto: https` counts toward secure-cookie decisions. Every consumer shares this one resolution: login and form throttling, failure audit data, access lists, and session transport security, so the features can never disagree about who the client is. Leaving the list empty is always safe — the worst outcome behind a proxy is that throttles key on the shared proxy address — but listing a proxy that is not actually in front, or a range wider than the proxy's real addresses, lets direct clients spoof their identity past every throttle and audit trail. A malformed chain entry ends the walk at the direct peer, so garbled headers degrade to the conservative answer.
+
+The standardized RFC 7239 `Forwarded` header is not consulted yet; the de-facto `X-Forwarded-For` and `X-Forwarded-Proto` pair covers current proxy software.
+Revisit: honor RFC 7239 `Forwarded` when a deployment actually fronts the site with a proxy that emits only the standardized header.
 
 ## Web-server neutrality rule
 

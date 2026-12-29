@@ -45,7 +45,10 @@ final class AuthController
             return $this->renderLogin($service, $user, 422, 'Enter a valid username and password.', $username);
         }
 
-        $ip = trim((string)($request?->server['REMOTE_ADDR'] ?? ''));
+        // Throttle keys resolve through the kernel so a reverse proxy cannot
+        // collapse every visitor into one budget and no client can rotate a
+        // spoofed forwarded header to escape its own.
+        $ip = $this->kernel->clientIp();
         $result = $service->attempt($username, $password, $rememberMe, $ip, [
             'request' => $request,
             'raw_post' => $post,

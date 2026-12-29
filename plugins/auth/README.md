@@ -331,10 +331,12 @@ with a verification redirect is not a failure event.
 - Account revocation is checked periodically. Missing or inactive accounts,
   password changes, and role changes invalidate the session.
 
-The reverse proxy boundary is deliberate: the client address is `REMOTE_ADDR`.
-A deployment behind a trusted proxy must normalize that server value in its
-own infrastructure rather than having authentication trust user-supplied
-forwarded headers.
+Client addresses resolve through the core trusted-proxy boundary. Behind a
+reverse proxy or CDN the deployment must list the proxy in
+`request.trusted_proxies` in the main configuration, or every visitor shares
+one throttle budget and one bot exhausts it for all. Forwarded headers are
+honored only from those configured peers; anything else would let clients
+rotate spoofed headers and never exhaust a budget at all.
 
 ## Runtime state
 

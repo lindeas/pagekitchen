@@ -36,7 +36,7 @@
 27. ✅ **Revalidating asset cache** — extension assets served `max-age=86400`, hiding deploys and edits behind stale copies for a day. Now `no-cache` with conditional 304 handling: browsers revalidate every load and unchanged files cost only a header roundtrip.
 35. ✅ **Harden standalone test runner validation** — the runner now treats nonzero exits and missing or duplicate results lines as broken tests even when output claims success.
 36. ✅ **Explicit plugin loading for CLI tooling** — plugins loaded only inside `Kernel::handle()`, so migration runners and maintenance scripts could never reach plugin services such as the database connection. `Kernel::loadPlugins()` now loads them once per kernel outside the request cycle.
-37. 🔴 **Add neutral trusted-proxy request resolution** — centralize right-to-left client-address chain handling and trusted forwarded-protocol detection for optional features. Keep spoofable headers ignored by default so throttling, audit metadata, and secure-cookie decisions remain accurate behind reverse proxies.
+37. ✅ **Add neutral trusted-proxy request resolution** — core resolves client addresses right-to-left through the configured trusted proxy chain and honors forwarded protocol only from trusted peers, so throttling, audit metadata, access lists, and secure-cookie decisions share one spoof-proof answer. Spoofable headers stay ignored by default; auth throttling and antispam resolution migrated to the shared contract.
 
 ## Section 2 — Modules and plugins
 
@@ -76,4 +76,4 @@
 ---
 
 Total 49
-Done: 19 + 4 to verify · Pending: 26
+Done: 20 + 4 to verify · Pending: 25

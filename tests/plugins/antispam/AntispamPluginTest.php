@@ -23,7 +23,6 @@ use PageKitchen\Core\PluginRouteRegistry;
 use PageKitchen\Core\Request;
 use PageKitchen\Core\Session;
 use PageKitchen\Plugins\Antispam\Services\Captcha;
-use PageKitchen\Plugins\Antispam\Services\ClientIp;
 use PageKitchen\Plugins\Antispam\Services\Pipeline;
 use PageKitchen\Plugins\Antispam\Services\Quarantine;
 use PageKitchen\Plugins\Antispam\Services\Scorer;
@@ -193,33 +192,6 @@ symlink($root . '/public_html/quarantine-target', $root . '/data/public-quaranti
 $symlinkQuarantine = new Quarantine($root, ['quarantine_store' => 'data/public-quarantine/q.log']);
 ok(!$symlinkQuarantine->add(['name' => 'Hidden', 'message' => 'secret'], ['test'], 1, '10.0.0.1'), 'quarantine store symlinked into public_html is refused');
 ok(!is_file($root . '/public_html/quarantine-target/q.log'), 'quarantine symlinked store is never written');
-
-// --- ClientIp: the spoofable-header trap in both directions ---------------
-
-$direct = ClientIp::resolve(['REMOTE_ADDR' => '10.0.0.5'], []);
-ok($direct === '10.0.0.5', 'client IP: direct connection uses the peer address');
-$spoofed = ClientIp::resolve(['REMOTE_ADDR' => '10.0.0.5', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4'], []);
-ok($spoofed === '10.0.0.5', 'client IP: forwarded header is ignored without trusted proxies');
-$proxied = ClientIp::resolve(
-    ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4, 10.0.0.1'],
-    ['10.0.0.1']
-);
-ok($proxied === '1.2.3.4', 'client IP: trusted proxy chain resolves the real client');
-$chain = ClientIp::resolve(
-    ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '9.9.9.9, 1.2.3.4, 10.0.0.2'],
-    ['10.0.0.1', '10.0.0.2']
-);
-ok($chain === '1.2.3.4', 'client IP: chain walk stops at the first non-trusted hop, not the spoofable leftmost');
-$cidr = ClientIp::resolve(
-    ['REMOTE_ADDR' => '10.0.0.9', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4'],
-    ['10.0.0.0/24']
-);
-ok($cidr === '1.2.3.4', 'client IP: CIDR ranges match trusted proxies');
-$malformed = ClientIp::resolve(
-    ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4, garbage'],
-    ['10.0.0.1']
-);
-ok($malformed === '10.0.0.1', 'client IP: malformed chain entries fall back to the direct peer');
 
 // --- Captcha: verification with an injected transport, no network ---------
 

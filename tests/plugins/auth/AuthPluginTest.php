@@ -55,7 +55,7 @@ function tempRoot(string $prefix): string
     return $root;
 }
 
-function makeAuthApp(bool $authEnabled, array $enabledPlugins, array $authConfig): string
+function makeAuthApp(bool $authEnabled, array $enabledPlugins, array $authConfig, array $trustedProxies = []): string
 {
     $root = tempRoot('pk-auth-test');
     mkdir($root . '/config/plugins', 0777, true);
@@ -69,6 +69,7 @@ function makeAuthApp(bool $authEnabled, array $enabledPlugins, array $authConfig
 
     $enabled = '[' . implode(', ', array_map(static fn(string $plugin): string => "'" . $plugin . "'", $enabledPlugins)) . ']';
     $authEnabledPhp = $authEnabled ? 'true' : 'false';
+    $proxiesPhp = var_export($trustedProxies, true);
     file_put_contents($root . '/config/pagekitchen.defaults.php', <<<PHP
 <?php
 return [
@@ -76,6 +77,7 @@ return [
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
     'navigation' => [],
+    'request' => ['trusted_proxies' => {$proxiesPhp}],
     'database' => ['enabled' => false],
     'auth' => ['enabled' => {$authEnabledPhp}],
     'plugins' => ['enabled' => {$enabled}],
@@ -684,6 +686,59 @@ try {
     $invalidAccessShape = $exception;
 }
 ok($invalidAccessShape instanceof InvalidArgumentException, 'unknown access array keys are rejected');
+
+// --- Trusted proxy integration: throttle keys follow the real client ------
+// Behind a configured reverse proxy every visitor shares the proxy's direct
+// peer address. Keying throttles on it would collapse all visitors into one
+// budget, while honoring forwarded headers blindly would let an attacker
+// rotate them. The resolution must follow the trusted chain and nothing else.
+
+$proxyEvents = [];
+pk_register_hook('auth.login.failure', static function (array $context) use (&$proxyEvents): void {
+    $proxyEvents[] = $context;
+});
+$proxyRoot = makeAuthApp(true, ['auth'], $baseAuthConfig, ['10.0.0.0/8']);
+$proxyKernel = Kernel::boot($proxyRoot);
+$proxyLoginPage = $proxyKernel->handle(new Request('GET', '/login', [], [], []));
+$proxyCsrf = authCsrf($proxyLoginPage);
+
+$proxyServer = static fn(string $peer, string $forwardedFor): array => [
+    'REMOTE_ADDR' => $peer,
+    'HTTP_X_FORWARDED_FOR' => $forwardedFor,
+];
+foreach ([1, 2] as $attempt) {
+    $proxyFailure = $proxyKernel->handle(new Request('POST', '/login', [], [
+        'csrf_token' => $proxyCsrf,
+        'username' => 'missing',
+        'password' => 'wrong',
+    ], $proxyServer('10.0.0.2', '198.51.100.7, 10.0.0.2')));
+    ok($proxyFailure->status() === 403, 'proxied failures pass before the budget is full');
+}
+$proxyEvent = end($proxyEvents) ?: [];
+ok(($proxyEvent['ip'] ?? '') === '198.51.100.7', 'failure audit resolves the real client through the trusted chain');
+
+$proxyThrottled = $proxyKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $proxyCsrf,
+    'username' => 'missing',
+    'password' => 'wrong',
+], $proxyServer('10.0.0.2', '198.51.100.7, 10.0.0.2')));
+ok($proxyThrottled->status() === 429, 'the real client exhausts its own budget through the proxy');
+
+$otherClient = $proxyKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $proxyCsrf,
+    'username' => 'missing',
+    'password' => 'wrong',
+], $proxyServer('10.0.0.2', '198.51.100.99, 10.0.0.2')));
+ok($otherClient->status() === 403, 'a different client behind the same proxy keeps its own budget');
+
+$spoofedClient = $proxyKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $proxyCsrf,
+    'username' => 'missing',
+    'password' => 'wrong',
+], $proxyServer('203.0.113.77', '198.51.100.7')));
+$spoofedEvent = end($proxyEvents) ?: [];
+ok($spoofedClient->status() === 403 && ($spoofedEvent['ip'] ?? '') === '203.0.113.77',
+    'an untrusted peer cannot borrow a throttled identity through a forged header');
 
 $isolatedRoot = makeAuthApp(false, [], $baseAuthConfig);
 $isolatedKernel = Kernel::boot($isolatedRoot);

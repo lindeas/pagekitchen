@@ -63,6 +63,14 @@ return [
     ],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
+    // Reverse proxies that may speak for the real client, as exact IPs or
+    // CIDR ranges (for example ['10.0.0.2', '2001:db8:1::1'] for one proxy,
+    // or ['10.0.0.0/29'] for a small load-balancer pool). Only requests
+    // arriving from these peers may supply X-Forwarded-For and
+    // X-Forwarded-Proto; everything else is ignored. Throttling, audit data,
+    // access lists, and secure-cookie decisions all depend on this being
+    // correct, so list exactly the proxies in front of the site — no more.
+    'request' => ['trusted_proxies' => []],
     // Optional capability switches; connection and service details live with
     // the extension that provides them, not in this main file.
     'database' => ['enabled' => false],

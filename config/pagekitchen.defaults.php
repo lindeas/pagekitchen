@@ -48,6 +48,10 @@ return [
     'social_links' => [],
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
+    // Exact IPs or CIDR ranges of reverse proxies allowed to speak for the
+    // real client. Empty means no peer is trusted, so client-supplied
+    // X-Forwarded-* headers are ignored everywhere — the safe default.
+    'request' => ['trusted_proxies' => []],
     'database' => ['enabled' => false],
     'auth' => ['enabled' => false],
     'plugins' => ['enabled' => []],

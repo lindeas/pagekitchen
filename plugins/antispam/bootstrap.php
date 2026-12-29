@@ -34,6 +34,7 @@ function antispam_pipeline(Kernel $kernel): Pipeline
         $kernel->root(),
         (array)$kernel->config()->get('antispam', []),
         $kernel->session(),
+        $kernel->trustedProxies(),
     );
 }
 

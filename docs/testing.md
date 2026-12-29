@@ -118,6 +118,7 @@ to simulate web-server state. Keep that simulation explicit in the test.
 | `AssetServingTest`              | routed assets, traversal and source protection                  |
 | `AuthPluginTest`                | login, logout, CSRF, throttling, route access, providers        |
 | `BreadcrumbsTest`               | trail building, slug fallback, plugin shadowing, stylesheets    |
+| `ClientConnectionTest`          | trusted-proxy resolution, forwarded-proto trust, kernel wiring  |
 | `ConfigConsistencyTest`         | example/defaults key parity, secure capability defaults         |
 | `ContactPluginTest`             | contact end-to-end, delivery, antispam integration              |
 | `ContentRepositoryTest`         | frontmatter, nested content, path traversal refusal             |

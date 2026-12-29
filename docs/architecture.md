@@ -20,6 +20,8 @@ These principles govern presentation and feature behavior. They exist so that th
 
 **Authentication is an opt-in service, never boot machinery.** Core owns neutral identity and access decision points, but it does not know users, passwords, account storage, or login policy. Authentication details belong to the explicitly enabled provider plugin; sessions start only when identity is actually needed, and protected routes must deny cleanly when no provider exists rather than failing open.
 
+**Client identity resolves through one trusted-proxy boundary.** `X-Forwarded-*` headers are client-supplied, so they are honored only when the direct peer is a configured trusted proxy (`request.trusted_proxies`, empty by default). Every feature resolves client addresses and transport security through the shared core resolution — never by reading `REMOTE_ADDR` or forwarded headers directly — because throttles, audits, access lists, and secure-cookie decisions that disagree about who the client is are each separately exploitable. Address-chain walks go right-to-left to the first non-trusted hop; the leftmost entry is always spoofable.
+
 **Feature sessions are shared, narrow, and explicit.** Core never starts a PHP session for static rendering, but when an optional feature truly needs one it uses the neutral `$kernel->session()` contract rather than inventing cookie parameters. One installation-scoped session can hold separate feature keys for contact flashes, antispam nonces, and authentication. This avoids competing plugin session names and cookie paths while preserving the rule that no session exists until a feature asks for one.
 
 ## Layers

@@ -3,6 +3,7 @@
 
 namespace PageKitchen\Plugins\Antispam\Services;
 
+use PageKitchen\Core\ClientConnection;
 use PageKitchen\Core\Session;
 
 /**
@@ -39,6 +40,10 @@ final class Pipeline
         private string $appRoot,
         private array $config,
         private Session $session,
+        // Core-owned trusted proxy list, wired by the bootstrap. Client
+        // address resolution is shared infrastructure: every feature must
+        // see the same client or throttles and audits stop agreeing.
+        private array $trustedProxies = [],
     ) {}
 
     /** HTML the integrating form renders inside its <form>: protection fields. */
@@ -65,7 +70,7 @@ final class Pipeline
      */
     public function gate(array $post, array $server): array
     {
-        $ip = ClientIp::resolve($server, (array)($this->config['trusted_proxies'] ?? []));
+        $ip = ClientConnection::ip($server, $this->trustedProxies);
 
         $verdict = (new Throttle($this->appRoot, $this->config))->checkAndRecord($ip);
         if (!$verdict['ok']) {
@@ -104,7 +109,7 @@ final class Pipeline
      */
     public function screen(array $post, array $values, array $server, string $contentField = 'message'): array
     {
-        $ip = ClientIp::resolve($server, (array)($this->config['trusted_proxies'] ?? []));
+        $ip = ClientConnection::ip($server, $this->trustedProxies);
 
         // Captcha is the optional escape hatch: inactive unless fully
         // configured, and failing closed when it is.

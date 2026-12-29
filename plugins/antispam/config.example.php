@@ -40,13 +40,6 @@ return [
     // Zero disables scoring entirely for forms whose genuine traffic would
     // trip the keyword list.
     'spam_score_threshold' => 4,
-
-    // Exact IPs or CIDR ranges of trusted reverse proxies. Forwarded-for
-    // headers are honored only when the direct peer is in this list —
-    // anything else is client-supplied and spoofable. Behind a CDN or proxy
-    // this list is required for the per-IP cap to mean anything.
-    'trusted_proxies' => [],
-
     // Optional captcha, the escape hatch for persistent targeted spam.
     // Inactive unless provider and both keys are set. Enabling it loads
     // third-party JavaScript, so the form then requires JavaScript.
