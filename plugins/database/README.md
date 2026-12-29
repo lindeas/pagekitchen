@@ -166,9 +166,9 @@ before plugins load yields `null`, exactly as with a disabled provider.
 
 ## Schema and migration ownership
 
-This plugin owns no application tables and no migrations. The future migration
+This plugin owns no application tables and no migrations. The migration
 runner owns only its ledger table. Every other table must have exactly one
-documented owner.
+documented owner. The operator contract lives in `docs/migrations.md`.
 
 Ownership layout:
 
@@ -184,11 +184,12 @@ stable schema API. Migration ordering must respect plugin dependencies;
 timestamps alone are not sufficient across independent owners.
 
 Plugins must never create, alter, or drop schema during bootstrap or a web
-request. Migrations are forward-only and belong to an explicit CLI operation.
-The future runner must record checksums and source ownership so existing
-downstream migration history can be adopted without rerunning completed
-migrations. That rule keeps static rendering detached from database
-availability and keeps deployments reproducible.
+request. Migrations are forward-only and belong to the explicit
+`php scripts/migrate.php` operation, which records checksums, states, and
+owner names in its ledger and discovers every enabled plugin automatically.
+The owner scoping also lets existing downstream migration history be adopted
+without rerunning completed migrations. That rule keeps static rendering
+detached from database availability and keeps deployments reproducible.
 
 ## Security boundaries
 

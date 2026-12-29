@@ -36,58 +36,9 @@ function ok(bool $condition, string $name): void
     }
 }
 
-function mysqlIntegrationConfig(string $root): array
-{
-    $config = [
-        'host' => '',
-        'port' => 3306,
-        'name' => '',
-        'user' => '',
-        'password' => '',
-        'charset' => 'utf8mb4',
-        'collation' => '',
-    ];
-    $keys = array_keys($config);
-    $configured = false;
-    $error = '';
-
-    // The file is machine-local and ignored by git. Its existence means the
-    // integration is expected to run; malformed or incomplete access must fail
-    // loudly rather than quietly shelving the live checks again.
-    $file = $root . '/config/database-test.conf.php';
-    if (is_file($file)) {
-        $configured = true;
-        $fileConfig = require $file;
-        if (!is_array($fileConfig)) {
-            $error = 'database test configuration must return an array';
-        } else {
-            foreach ($fileConfig as $key => $value) {
-                if (!in_array((string)$key, $keys, true) || !is_scalar($value)) {
-                    $error = 'database test configuration contains an unknown or non-scalar value';
-                    break;
-                }
-                $value = (string)$value;
-                $config[$key] = $key === 'password' ? $value : trim($value);
-            }
-        }
-    }
-
-    // Environment variables override the file key by key, which is useful in
-    // CI and one-off verification.
-    foreach ($keys as $key) {
-        $value = getenv('PK_TEST_MYSQL_' . strtoupper($key));
-        if (is_string($value)) {
-            if ($key !== 'password' && trim($value) !== '') {
-                $configured = true;
-            }
-            $config[$key] = $key === 'password' ? $value : trim($value);
-        }
-    }
-    return ['config' => $config, 'configured' => $configured, 'error' => $error];
-}
-
 $root = dirname(__DIR__, 3);
-$integrationConfig = mysqlIntegrationConfig($root);
+require_once dirname(__DIR__, 2) . '/test-support.php';
+$integrationConfig = pk_test_mysql_integration_config($root);
 $mysqlConfig = $integrationConfig['config'];
 $host = $mysqlConfig['host'];
 $name = $mysqlConfig['name'];
