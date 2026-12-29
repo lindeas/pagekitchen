@@ -65,6 +65,17 @@ final class Session
         return $this->name;
     }
 
+    /**
+     * Whether the current request carries the shared session cookie. This is
+     * the cheap probe features must use before resolving session-dependent
+     * state for page furniture: a cookieless visitor can never have session
+     * state, so starting a session for them would be pure garbage-file cost.
+     */
+    public function hasRequestCookie(): bool
+    {
+        return ($_COOKIE[$this->name] ?? '') !== '';
+    }
+
     private function prepare(int $gcLifetime): void
     {
         ini_set('session.gc_maxlifetime', (string)max(1, $gcLifetime));

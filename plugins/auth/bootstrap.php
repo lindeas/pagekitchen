@@ -35,6 +35,12 @@ use PageKitchen\Plugins\Auth\Services\RedirectTarget;
 
 // A reachable login flow needs a visible entry point by default. An empty
 // configured label disables the entry for sites that place their own link.
+// Authenticated visitors see their display name instead: the same login path
+// then renders the session page with the logout control, so the item doubles
+// as the account menu until a dedicated account plugin exists. The engagement
+// probe matters — resolving the user must never start a session for a
+// cookieless anonymous visitor, or static rendering would pay a session file
+// for every bot and first-time hit.
 pk_register_filter('navigation.items', static function (array $items, array $context): array {
     $kernel = $context['kernel'] ?? null;
     if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
@@ -47,6 +53,13 @@ pk_register_filter('navigation.items', static function (array $items, array $con
     foreach ($items as $item) {
         if (is_array($item) && trim((string)($item['path'] ?? '')) === 'login') {
             return $items;
+        }
+    }
+    $user = AuthService::forKernel($kernel)->currentUserIfEngaged();
+    if (is_array($user)) {
+        $displayName = trim((string)($user['display_name'] ?? ''));
+        if ($displayName !== '') {
+            $label = $displayName;
         }
     }
     $items[] = ['label' => $label, 'path' => 'login'];
@@ -63,7 +76,9 @@ pk_register_filter('assets.styles', static function (array $styles, array $conte
 
 // The generic current-user contract. Registration is process-global in test
 // and long-running processes, so the per-kernel plugin check is part of the
-// security boundary rather than an optimization.
+// security boundary rather than an optimization. Resolution is engagement-
+// aware: a cookieless, sessionless request cannot carry authentication
+// state, and probing must never create a garbage session file for one.
 pk_register_filter('auth.user', static function (mixed $user, array $context): mixed {
     if (is_array($user)) {
         return $user;
@@ -72,7 +87,7 @@ pk_register_filter('auth.user', static function (mixed $user, array $context): m
     if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
         return $user;
     }
-    return AuthService::forKernel($kernel)->currentUser();
+    return AuthService::forKernel($kernel)->currentUserIfEngaged();
 });
 
 // The auth plugin implements the neutral role and login-refinement portion of

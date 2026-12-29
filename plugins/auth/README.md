@@ -33,10 +33,14 @@ enabled, but nobody can log in until an account provider exists. Configuration
 details belong to the plugin file, never to a plugin section in the main
 config file.
 
-The automatic navigation label intentionally stays `Log in` for every visitor.
-Making it depend on login state would require an identity check, and therefore
-a session, on every public page. The login page itself shows the authenticated
-state and logout form after login.
+The automatic navigation entry reflects the authentication state: anonymous
+visitors see the configured `Log in` label, authenticated ones their display
+name linking to the same login path, which renders the session page and
+logout form for them. This is safe for static rendering because resolution is
+engagement-aware — a request with no active session and no session cookie
+cannot carry authentication state, so it never pays an identity check or a
+session file. First-time and cookieless visitors therefore cost exactly what
+they cost without authentication enabled.
 
 ## Configuration-backed accounts
 
@@ -151,9 +155,11 @@ The result is `null` or an array with `id`, `username`, `display_name`,
 exposed. When no provider is loaded the value stays `null` and optional
 integrations must accept that pass-through result.
 
-Calling this filter may start the authentication session. Static rendering
-does not call it speculatively; features should call it only when identity is
-required.
+Resolution is engagement-aware: with no active session and no session cookie
+the filter returns `null` without starting one, so speculative use in page
+furniture is safe for anonymous traffic. When persistent remember-me tokens
+arrive, their cookie will join the engagement check because it authenticates
+without a session.
 
 ## Route access enforcement
 

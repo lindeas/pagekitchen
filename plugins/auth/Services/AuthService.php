@@ -102,6 +102,25 @@ final class AuthService
     }
 
     /**
+     * The current user for page furniture, without ever starting a session
+     * for a visitor who cannot have one. A cookieless request with no active
+     * session cannot carry authentication state, so this returns null instead
+     * of paying a garbage session file for every anonymous hit — the static
+     * rendering guarantee depends on that discipline. When a session is
+     * already active (the login flow, a form feature) or the request carries
+     * the shared session cookie, resolution costs nothing extra and delegates
+     * fully. Persistent remember-me tokens must extend this engagement check
+     * when they arrive, because their cookie authenticates without a session.
+     */
+    public function currentUserIfEngaged(): ?array
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE && !$this->kernel->session()->hasRequestCookie()) {
+            return null;
+        }
+        return $this->currentUser();
+    }
+
+    /**
      * Verify a password login and create an authenticated session on success.
      * Failure details are deliberately generic so the response cannot reveal
      * whether the account exists.

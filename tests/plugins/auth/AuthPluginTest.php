@@ -343,12 +343,40 @@ $kernel->handle(new Request('POST', '/login', [], [
     'password' => $password,
 ], ['REMOTE_ADDR' => '203.0.113.12']));
 ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) !== null, 'login succeeds again after idle expiry');
+
+// The navigation entry follows the authentication state: anonymous visitors
+// see the configured login label, authenticated ones their display name.
+$authenticatedHome = $kernel->handle(new Request('GET', '/', [], [], []));
+ok(str_contains($authenticatedHome->body(), '|Administrator'), 'authenticated navigation shows the display name');
+ok(!str_contains($authenticatedHome->body(), '|Log in'), 'authenticated navigation drops the login label');
+
+// Engagement contract: a cookieless request with no active session must
+// resolve to null without starting a session. Static rendering depends on
+// this — otherwise every anonymous hit would write a garbage session file.
+$sessionName = $kernel->session()->name();
+$sessionId = session_id();
+$cookieBackup = $_COOKIE[$sessionName] ?? null;
+session_write_close();
+unset($_COOKIE[$sessionName]);
+ok(session_status() === PHP_SESSION_NONE, 'test simulation reaches the no-active-session state');
+ok(AuthService::forKernel($kernel)->currentUserIfEngaged() === null, 'cookieless sessionless engagement resolves to null');
+ok(session_status() === PHP_SESSION_NONE, 'engagement probing does not start a session');
+$_COOKIE[$sessionName] = $sessionId;
+$engagedUser = AuthService::forKernel($kernel)->currentUserIfEngaged();
+ok(is_array($engagedUser) && ($engagedUser['username'] ?? '') === 'admin', 'cookie-carrying engagement resumes the authenticated session');
+unset($_COOKIE[$sessionName]);
+if ($cookieBackup !== null) {
+    $_COOKIE[$sessionName] = $cookieBackup;
+}
+
 $accountPage = $kernel->handle(new Request('GET', '/login', [], [], []));
 $logoutCsrf = authCsrf($accountPage);
 ok($logoutCsrf !== '' && $logoutCsrf !== $csrf, 'authenticated logout form carries the rotated CSRF token');
 $logout = $kernel->handle(new Request('POST', '/logout', [], ['csrf_token' => $logoutCsrf], []));
 ok($logout->status() === 303, 'logout POST redirects');
 ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) === null, 'logout clears the authenticated user');
+$anonymousHome = $kernel->handle(new Request('GET', '/', [], [], []));
+ok(str_contains($anonymousHome->body(), '|Log in'), 'logout returns the navigation entry to the login label');
 
 // --- Deferred completion and password-change session re-stamping ------------
 
