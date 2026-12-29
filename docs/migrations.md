@@ -123,5 +123,8 @@ reconciled without a false-positive machine.
    through the runner rather than recreating tables in test code, so the
    shipped artifacts themselves are under test.
 
-Both CLI tools honor the `PAGEKITCHEN_ROOT` environment variable for
-non-standard deployment roots.
+CLI migration runs write the same database the web server uses. With SQLite
+that makes file ownership a two-writer arrangement the operator must set up
+deliberately; `docs/deployment.md` covers it under "SQLite file ownership in
+production". Both CLI tools honor the `PAGEKITCHEN_ROOT` environment variable
+for non-standard deployment roots.

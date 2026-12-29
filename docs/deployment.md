@@ -65,6 +65,21 @@ Database-backed extensions are optional. The static site needs neither SQLite no
 
 Schema is never created during a web request. After enabling database-backed plugins, apply their migrations explicitly with `php scripts/migrate.php --apply` and re-run it on every update that ships new migration files. `--status` shows pending, applied, failed, and drifted files per owner. The full operator contract, including failure recovery with `--resolve` and adoption of pre-existing databases with `--baseline`, lives in `docs/migrations.md`.
 
+### SQLite file ownership in production
+
+A SQLite deployment always has two writers: the web server (logins, account changes, every runtime write) and the shell operator (migrations, provisioning, maintenance scripts). Both must be able to write the database file *and* its directory, because SQLite creates journal files beside the database during every write transaction. A file owned by one of them alone locks the other out with a read-only-database or permission error, and the failure surfaces only when the excluded side first writes — which is the worst possible time to discover it.
+
+The standard arrangement is a shared group: put both the web server user and the operator account in one group (the web server's own group usually works), then make the directory and file group-writable:
+
+```bash
+sudo chmod g+w data
+touch data/pagekitchen.sqlite
+chgrp www-data data/pagekitchen.sqlite   # use the web server's group
+chmod g+w data/pagekitchen.sqlite
+```
+
+Operators who prefer not to share a group can instead run the CLI as the web server user (`sudo -u www-data php scripts/migrate.php --apply`), which keeps single-owner semantics; pick one arrangement and use it consistently, because alternating owners without group access recreates the lockout. MariaDB and MySQL deployments never face this problem — the server owns the storage and every client connects over the network — which is one reason to prefer them when several operator accounts or automation writers share a database.
+
 ## Authentication plugin deployment
 
 Password authentication is optional and database-independent. The static site does not start an authentication session. When a feature needs the bundled provider, enable the core capability with `'auth' => ['enabled' => true]`, enable `auth` in `plugins.enabled`, copy `plugins/auth/config.example.php` to `config/plugins/auth.conf.php`, and configure accounts or an external account-provider plugin there. Configuration-managed accounts store password hashes only, never plain passwords. Login throttling writes below `data/`, so that directory must be writable by the web server while remaining outside `public_html`. See `plugins/auth/README.md` for the account, session, hook, and protected-route contract.
