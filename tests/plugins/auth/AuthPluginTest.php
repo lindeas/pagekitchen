@@ -31,6 +31,7 @@ use PageKitchen\Core\Response;
 use PageKitchen\Plugins\Auth\Services\AuthException;
 use PageKitchen\Plugins\Auth\Services\AuthService;
 use PageKitchen\Plugins\Auth\Services\LoginThrottle;
+use PageKitchen\Plugins\Auth\Services\RememberTokens;
 
 $passed = 0;
 $failed = 0;
@@ -135,7 +136,7 @@ $baseAuthConfig = [
             'active' => true,
         ],
     ],
-    'session' => ['lifetime' => 7200, 'remember_me_lifetime' => 2592000, 'regenerate_interval' => 1800, 'revalidate_interval' => 30],
+    'session' => ['lifetime' => 7200, 'regenerate_interval' => 1800, 'revalidate_interval' => 30],
     'login' => ['throttle_attempts' => 2, 'throttle_window' => 900, 'throttle_file' => 'data/auth/login-attempts.json'],
 ];
 
@@ -394,6 +395,373 @@ ok($logout->status() === 303, 'logout POST redirects');
 ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) === null, 'logout clears the authenticated user');
 $anonymousHome = $kernel->handle(new Request('GET', '/', [], [], []));
 ok(str_contains($anonymousHome->body(), '|Log in'), 'logout returns the navigation entry to the login label');
+
+// --- Persistent remember-me: issuance, resumption, rotation, theft, revocation ---
+
+// The fixture gets its own account so the process-global approval filters of
+// the deferred-flow phases cannot interfere, and its own root so chain rows
+// never mix with the main flow. Hook listeners for the theft event collect
+// here because registration is process-global.
+$theftEvents = [];
+pk_register_hook('auth.remember.theft', static function (array $context) use (&$theftEvents): void {
+    $theftEvents[] = $context;
+});
+$remConfig = $baseAuthConfig;
+$remConfig['users'] = [
+    'remuser' => [
+        'id' => 'rem-id',
+        'password_hash' => $passwordHash,
+        'display_name' => 'Remembered User',
+        'roles' => [],
+        'active' => true,
+    ],
+];
+$remRoot = makeAuthApp(true, ['auth'], $remConfig);
+
+function remChains(string $root): array
+{
+    $file = $root . '/data/auth/remember-tokens.json';
+    if (!is_file($file)) {
+        return [];
+    }
+    $decoded = json_decode((string)file_get_contents($file), true);
+    return is_array($decoded['chains'] ?? null) ? $decoded['chains'] : [];
+}
+
+function remBrowserRestart(): void
+{
+    // A closed browser loses the session cookie and every server-side session
+    // key with it; only the persistent remember-me cookie survives. The id
+    // must reset too, because PHP otherwise reuses it on the next start and
+    // the test would silently resume through the orphaned session file
+    // instead of the token chain — exactly the confusion this simulation
+    // exists to prevent.
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    session_id('');
+    $_SESSION = [];
+    foreach (array_keys($_COOKIE) as $cookieName) {
+        if (!str_ends_with((string)$cookieName, '_rm')) {
+            unset($_COOKIE[$cookieName]);
+        }
+    }
+}
+
+function remLogin(Kernel $kernel, bool $remember, string $ip): void
+{
+    $loginPage = $kernel->handle(new Request('GET', '/login', [], [], []));
+    $csrf = authCsrf($loginPage);
+    $post = [
+        'csrf_token' => $csrf,
+        'username' => 'remuser',
+        'password' => $GLOBALS['password'] ?? '',
+    ];
+    if ($remember) {
+        $post['remember_me'] = '1';
+    }
+    $kernel->handle(new Request('POST', '/login', [], $post, ['REMOTE_ADDR' => $ip]));
+}
+
+// Issuance is opt-in: an unchecked login writes no chain and emits no cookie.
+$noRememberKernel = Kernel::boot($remRoot);
+remLogin($noRememberKernel, false, '203.0.113.70');
+ok(remChains($remRoot) === [], 'login without the checkbox issues no remember-me chain');
+ok(RememberTokens::forKernel($noRememberKernel)->emittedCookies() === [], 'login without the checkbox emits no remember-me cookie');
+
+// A checked login issues exactly one chain, hashes only, and emits the
+// selector:validator cookie whose plaintext exists nowhere server-side.
+clearAuthSessionState();
+$remKernel = Kernel::boot($remRoot);
+remLogin($remKernel, true, '203.0.113.71');
+$chains = remChains($remRoot);
+ok(count($chains) === 1, 'remembered login issues exactly one chain');
+$chain = reset($chains) ?: [];
+$emissions = RememberTokens::forKernel($remKernel)->emittedCookies();
+$issued = end($emissions) ?: [];
+ok(($issued['value'] ?? '') !== '', 'remembered login emits the token cookie');
+[$issuedSelector, $issuedValidator] = array_pad(explode(':', (string)($issued['value'] ?? '')), 2, '');
+ok(preg_match('/^[0-9a-f]{24}$/', $issuedSelector) === 1 && preg_match('/^[0-9a-f]{64}$/', $issuedValidator) === 1, 'cookie carries the selector:validator shape');
+ok(($chain['selector'] ?? '') === $issuedSelector, 'chain row keys on the cookie selector');
+ok(hash_equals((string)($chain['validator_hash'] ?? ''), hash('sha256', $issuedValidator)), 'storage keeps only the validator hash');
+ok(($chain['fingerprint'] ?? '') !== '' && strlen((string)($chain['fingerprint'] ?? '')) === 32, 'chain carries the account revocation fingerprint');
+ok((int)($chain['expires_at'] ?? 0) > time(), 'chain expiry slides forward of issuance');
+ok(!str_contains(json_encode($chains) ?: '', $issuedValidator), 'plaintext validator appears nowhere in storage');
+
+// Resumption end to end: a browser restart with only the remember-me cookie
+// authenticates the navigation without any session cookie, rotates the chain,
+// and records how identity was proven.
+$cookieName = RememberTokens::forKernel($remKernel)->cookieName();
+$originalHash = (string)$chain['validator_hash'];
+remBrowserRestart();
+$_COOKIE[$cookieName] = (string)$issued['value'];
+$resumeKernel = Kernel::boot($remRoot);
+$resumeHome = $resumeKernel->handle(new Request('GET', '/', [], [], []));
+ok(str_contains($resumeHome->body(), '|Remembered User'), 'remember-me cookie alone engages authenticated resolution');
+ok(session_status() === PHP_SESSION_ACTIVE, 'resumption starts the shared session');
+ok(($_SESSION['pagekitchen_auth']['source'] ?? '') === 'remember', 'resumed session records the remember source');
+$rotatedChains = remChains($remRoot);
+$rotated = reset($rotatedChains) ?: [];
+ok(count($rotatedChains) === 1 && ($rotated['validator_hash'] ?? '') !== $originalHash, 'consumption rotates the validator');
+ok(($rotated['previous_validator_hash'] ?? '') === $originalHash, 'rotation records the previous hash for the race window');
+$rotateEmissions = RememberTokens::forKernel($resumeKernel)->emittedCookies();
+$rotatedCookie = end($rotateEmissions) ?: [];
+[$rotatedSelector, $rotatedValidator] = array_pad(explode(':', (string)($rotatedCookie['value'] ?? '')), 2, '');
+ok(($rotatedCookie['value'] ?? '') !== '' && hash_equals((string)($rotated['validator_hash'] ?? 'x'), hash('sha256', $rotatedValidator)), 'rotation emits the fresh validator cookie');
+
+// The central promise of the model: an idle-expired session never logs a
+// remembered user out — the chain resumes transparently inside the very
+// request that finds the session stale. The probe kernel must be fresh
+// because consumption intentionally happens at most once per request.
+$idleRoot = makeAuthApp(true, ['auth'], $remConfig);
+$idleLogin = Kernel::boot($idleRoot);
+remLogin($idleLogin, true, '203.0.113.79');
+$idleEmission = end(RememberTokens::forKernel($idleLogin)->emittedCookies()) ?: [];
+$idleCookieName = RememberTokens::forKernel($idleLogin)->cookieName();
+$idleHashBefore = (string)(reset(remChains($idleRoot))['validator_hash'] ?? '');
+$_COOKIE[$idleCookieName] = (string)$idleEmission['value'];
+$_SESSION['pagekitchen_auth']['last_activity'] = time() - 7201;
+$idleProbe = Kernel::boot($idleRoot);
+$idleProbe->handle(new Request('GET', '/', [], [], []));
+$idleUser = pk_apply_filter('auth.user', null, ['kernel' => $idleProbe]);
+ok(is_array($idleUser) && ($idleUser['username'] ?? '') === 'remuser', 'idle expiry resumes transparently through the chain in the same request');
+ok(($_SESSION['pagekitchen_auth']['source'] ?? '') === 'remember', 'transparently resumed session records the remember source');
+$idleRow = reset(remChains($idleRoot)) ?: [];
+ok(($idleRow['validator_hash'] ?? '') !== $idleHashBefore, 'transparent resume rotates the chain exactly once');
+
+// The race window: a stale tab replaying the pre-rotation validator inside
+// the grace period still authenticates, without rotating again and without
+// reading as theft — browsers restoring many tabs must not burn the chain.
+remBrowserRestart();
+$_COOKIE[$cookieName] = (string)$issued['value'];
+$graceKernel = Kernel::boot($remRoot);
+// Plugins load at the first handled request, exactly as in production, so
+// every scenario drives a real request before probing the filter.
+$graceKernel->handle(new Request('GET', '/', [], [], []));
+$graceUser = pk_apply_filter('auth.user', null, ['kernel' => $graceKernel]);
+ok(is_array($graceUser) && ($graceUser['username'] ?? '') === 'remuser', 'grace-window replay of the previous validator authenticates');
+$afterGrace = remChains($remRoot);
+$afterGraceRow = reset($afterGrace) ?: [];
+ok(($afterGraceRow['validator_hash'] ?? '') === ($rotated['validator_hash'] ?? ''), 'grace replay does not rotate again');
+ok(RememberTokens::forKernel($graceKernel)->emittedCookies() === [], 'grace replay emits no cookie — the jar already has the current one');
+ok($theftEvents === [], 'grace replay never reads as theft');
+
+// Cloned-cookie detection: a validator matching neither the current nor the
+// previous hash revokes the chain for victim and thief alike and reports the
+// security event without leaking token material.
+remBrowserRestart();
+$_COOKIE[$cookieName] = $rotatedSelector . ':' . str_repeat('ab', 32);
+$theftKernel = Kernel::boot($remRoot);
+$theftKernel->handle(new Request('GET', '/', [], [], []));
+$theftUser = pk_apply_filter('auth.user', null, ['kernel' => $theftKernel]);
+ok($theftUser === null, 'cloned cookie never authenticates');
+ok(remChains($remRoot) === [], 'cloned cookie revokes the whole chain');
+$theftEmission = end(RememberTokens::forKernel($theftKernel)->emittedCookies()) ?: [];
+ok(($theftEmission['value'] ?? 'x') === '', 'theft response expires the browser cookie');
+ok(count($theftEvents) === 1, 'theft detection fires the security event once');
+$theftContext = $theftEvents[0] ?? [];
+ok(($theftContext['account_id'] ?? '') === 'rem-id' && !isset($theftContext['validator']) && !isset($theftContext['validator_hash']), 'theft event carries the account but no token material');
+
+// Replay after rotation with no grace window configured reads as theft — the
+// realistic cloned-cookie scenario rather than crafted garbage.
+$zeroGraceConfig = $remConfig;
+$zeroGraceConfig['remember'] = ['rotation_grace' => 0];
+$zeroRoot = makeAuthApp(true, ['auth'], $zeroGraceConfig);
+$zeroKernel = Kernel::boot($zeroRoot);
+remLogin($zeroKernel, true, '203.0.113.72');
+$zeroEmission = end(RememberTokens::forKernel($zeroKernel)->emittedCookies()) ?: [];
+$zeroCookieName = RememberTokens::forKernel($zeroKernel)->cookieName();
+remBrowserRestart();
+$_COOKIE[$zeroCookieName] = (string)$zeroEmission['value'];
+$zeroRotate = Kernel::boot($zeroRoot);
+$zeroRotate->handle(new Request('GET', '/', [], [], []));
+$zeroRow = reset(remChains($zeroRoot)) ?: [];
+ok(count(remChains($zeroRoot)) === 1 && ($zeroRow['previous_validator_hash'] ?? '') !== '', 'zero-grace chain rotates on first consumption');
+remBrowserRestart();
+$_COOKIE[$zeroCookieName] = (string)$zeroEmission['value'];
+$zeroTheft = Kernel::boot($zeroRoot);
+$zeroTheft->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $zeroTheft]) === null, 'replayed pre-rotation validator outside any grace window fails');
+ok(remChains($zeroRoot) === [], 'replayed pre-rotation validator revokes the chain without grace');
+
+// Expiry: a chain past its lifetime never authenticates and cleans itself up.
+$expiryRoot = makeAuthApp(true, ['auth'], $remConfig);
+$expiryKernel = Kernel::boot($expiryRoot);
+remLogin($expiryKernel, true, '203.0.113.73');
+$expiryEmission = end(RememberTokens::forKernel($expiryKernel)->emittedCookies()) ?: [];
+$expiryFile = $expiryRoot . '/data/auth/remember-tokens.json';
+$expiryState = json_decode((string)file_get_contents($expiryFile), true);
+foreach (array_keys($expiryState['chains'] ?? []) as $sel) {
+    $expiryState['chains'][$sel]['expires_at'] = time() - 10;
+}
+file_put_contents($expiryFile, json_encode($expiryState));
+$expiryCookieName = RememberTokens::forKernel($expiryKernel)->cookieName();
+remBrowserRestart();
+$_COOKIE[$expiryCookieName] = (string)$expiryEmission['value'];
+$expiredKernel = Kernel::boot($expiryRoot);
+$expiredKernel->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $expiredKernel]) === null, 'expired chain never authenticates');
+ok(remChains($expiryRoot) === [], 'expired chain deletes itself at presentation');
+
+// Passive credential revocation: a password change rewrites the account
+// fingerprint, so the chain dies at its next presentation with no write-time
+// wiring anywhere.
+$revokeRoot = makeAuthApp(true, ['auth'], $remConfig);
+$revokeKernel = Kernel::boot($revokeRoot);
+remLogin($revokeKernel, true, '203.0.113.74');
+$revokeEmission = end(RememberTokens::forKernel($revokeKernel)->emittedCookies()) ?: [];
+$revokeCookieName = RememberTokens::forKernel($revokeKernel)->cookieName();
+$changedConfig = $remConfig;
+$changedConfig['users']['remuser']['password_hash'] = password_hash('a wholly new passphrase', PASSWORD_BCRYPT, ['cost' => 4]);
+file_put_contents($revokeRoot . '/config/plugins/auth.conf.php', "<?php\nreturn " . var_export($changedConfig, true) . ";\n");
+remBrowserRestart();
+$_COOKIE[$revokeCookieName] = (string)$revokeEmission['value'];
+$revokedKernel = Kernel::boot($revokeRoot);
+$revokedKernel->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $revokedKernel]) === null, 'password change kills the chain passively');
+ok(remChains($revokeRoot) === [], 'fingerprint-mismatched chain deletes itself');
+
+// Logout revokes the device chain: the cookie that outlives the session must
+// not become a silent way back in after the user explicitly signed out.
+$logoutRoot = makeAuthApp(true, ['auth'], $remConfig);
+$logoutKernel = Kernel::boot($logoutRoot);
+remLogin($logoutKernel, true, '203.0.113.75');
+ok(count(remChains($logoutRoot)) === 1, 'logout fixture starts with one chain');
+$logoutCookieName = RememberTokens::forKernel($logoutKernel)->cookieName();
+$logoutCookie = (string)(end(RememberTokens::forKernel($logoutKernel)->emittedCookies())['value'] ?? '');
+// Test cookies do not propagate themselves: the browser jar carries the
+// emitted token into every later request, including the logout POST.
+$_COOKIE[$logoutCookieName] = $logoutCookie;
+$accountPage = $logoutKernel->handle(new Request('GET', '/login', [], [], []));
+$logoutCsrf = authCsrf($accountPage);
+$logoutKernel->handle(new Request('POST', '/logout', [], ['csrf_token' => $logoutCsrf], ['REMOTE_ADDR' => '203.0.113.75']));
+ok(remChains($logoutRoot) === [], 'logout revokes the presented chain server-side');
+remBrowserRestart();
+$_COOKIE[$logoutCookieName] = $logoutCookie;
+$afterLogoutKernel = Kernel::boot($logoutRoot);
+$afterLogoutKernel->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $afterLogoutKernel]) === null, 'the revoked cookie cannot resume after logout');
+
+// An explicit fresh login without the checkbox revokes the presented chain:
+// the user unchecked remember-me, so the device must not silently persist.
+$explicitRoot = makeAuthApp(true, ['auth'], $remConfig);
+$explicitKernel = Kernel::boot($explicitRoot);
+remLogin($explicitKernel, true, '203.0.113.76');
+$explicitEmission = end(RememberTokens::forKernel($explicitKernel)->emittedCookies()) ?: [];
+$explicitCookieName = RememberTokens::forKernel($explicitKernel)->cookieName();
+remBrowserRestart();
+$_COOKIE[$explicitCookieName] = (string)$explicitEmission['value'];
+$freshKernel = Kernel::boot($explicitRoot);
+remLogin($freshKernel, false, '203.0.113.77');
+ok(remChains($explicitRoot) === [], 'explicit non-remembered login revokes the presented chain');
+// Arriving at the form already consumed the chain once, so exactly one
+// rotation emission is legitimate; a second non-empty emission would mean
+// the POST itself issued a fresh chain against the user's unchecked choice.
+$nonEmptyEmissions = array_filter(RememberTokens::forKernel($freshKernel)->emittedCookies(), static fn(array $e): bool => ($e['value'] ?? '') !== '');
+ok(count($nonEmptyEmissions) === 1, 'non-remembered login never issues a fresh chain cookie');
+
+// A disabled feature neither renders the checkbox nor issues chains, and a
+// malformed cookie expires quietly instead of crashing resolution.
+$disabledRememberConfig = $remConfig;
+$disabledRememberConfig['remember'] = ['enabled' => false];
+$offRoot = makeAuthApp(true, ['auth'], $disabledRememberConfig);
+$offKernel = Kernel::boot($offRoot);
+$offPage = $offKernel->handle(new Request('GET', '/login', [], [], []));
+ok(!str_contains($offPage->body(), 'auth-remember'), 'disabled remember-me renders no checkbox');
+$offCsrf = authCsrf($offPage);
+$offKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $offCsrf,
+    'username' => 'remuser',
+    'password' => $password,
+    'remember_me' => '1',
+], ['REMOTE_ADDR' => '203.0.113.78']));
+ok(remChains($offRoot) === [], 'disabled remember-me issues no chain even when asked');
+
+remBrowserRestart();
+$garbageKernel = Kernel::boot($remRoot);
+$garbageCookieName = RememberTokens::forKernel($garbageKernel)->cookieName();
+$_COOKIE[$garbageCookieName] = 'total garbage not a token';
+$garbageKernel->handle(new Request('GET', '/', [], [], []));
+$garbageUser = pk_apply_filter('auth.user', null, ['kernel' => $garbageKernel]);
+$garbageEmission = end(RememberTokens::forKernel($garbageKernel)->emittedCookies()) ?: [];
+ok($garbageUser === null && ($garbageEmission['value'] ?? 'x') === '', 'malformed cookie never authenticates and expires quietly');
+unset($_COOKIE[$garbageCookieName]);
+
+// A remember-me resumption must never clear the password-guessing budget:
+// it is automatic and proves a derivative token, not the credential. If it
+// cleared the pair budget, a victim's ordinary browsing from a shared
+// network address would silently erase an attacker's accumulated failures.
+$throttleRoot = makeAuthApp(true, ['auth'], $remConfig);
+$throttleKernel = Kernel::boot($throttleRoot);
+remLogin($throttleKernel, true, '203.0.113.90');
+$throttleEmission = end(RememberTokens::forKernel($throttleKernel)->emittedCookies()) ?: [];
+$throttleCookieName = RememberTokens::forKernel($throttleKernel)->cookieName();
+for ($i = 0; $i < 2; $i++) {
+    $failPage = $throttleKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => '203.0.113.90']));
+    $failCsrf = authCsrf($failPage);
+    $throttleKernel->handle(new Request('POST', '/login', [], [
+        'csrf_token' => $failCsrf,
+        'username' => 'remuser',
+        'password' => 'wrong-password',
+    ], ['REMOTE_ADDR' => '203.0.113.90']));
+}
+remBrowserRestart();
+$_COOKIE[$throttleCookieName] = (string)$throttleEmission['value'];
+$resumeProbe = Kernel::boot($throttleRoot);
+$resumeProbe->handle(new Request('GET', '/', [], [], ['REMOTE_ADDR' => '203.0.113.90']));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $resumeProbe]) !== null, 'remembered victim resumes from the shared address');
+remBrowserRestart();
+$throttleCheck = Kernel::boot($throttleRoot);
+$checkPage = $throttleCheck->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => '203.0.113.90']));
+$checkCsrf = authCsrf($checkPage);
+$passwordAttempt = $throttleCheck->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $checkCsrf,
+    'username' => 'remuser',
+    'password' => $GLOBALS['password'] ?? '',
+], ['REMOTE_ADDR' => '203.0.113.90']));
+ok($passwordAttempt->status() === 429, 'remember-me resumption does not clear the password-guessing budget');
+
+// A torn store read must never become a spurious logout: undecodable content
+// fails safe — no authentication, but the chain and the cookie both survive
+// for the next request.
+$tornRoot = makeAuthApp(true, ['auth'], $remConfig);
+$tornKernel = Kernel::boot($tornRoot);
+remLogin($tornKernel, true, '203.0.113.80');
+$tornEmission = end(RememberTokens::forKernel($tornKernel)->emittedCookies()) ?: [];
+$tornCookieName = RememberTokens::forKernel($tornKernel)->cookieName();
+file_put_contents($tornRoot . '/data/auth/remember-tokens.json', '{"chains":{"incomplete":');
+remBrowserRestart();
+$_COOKIE[$tornCookieName] = (string)$tornEmission['value'];
+$tornProbe = Kernel::boot($tornRoot);
+$tornProbe->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $tornProbe]) === null, 'undecodable token store refuses authentication');
+ok(RememberTokens::forKernel($tornProbe)->emittedCookies() === [], 'undecodable store never expires the browser cookie');
+
+// Storage compare-and-swap is the race foundation: a rotation against a stale
+// expectation must fail rather than overwrite the winner.
+$storeProbe = new PageKitchen\Plugins\Auth\Services\RememberStore($remRoot, []);
+$probeSelector = bin2hex(random_bytes(12));
+$storeProbe->create([
+    'selector' => $probeSelector,
+    'account_id' => 'rem-id',
+    'validator_hash' => hash('sha256', 'v1'),
+    'previous_validator_hash' => '',
+    'rotated_at' => time(),
+    'fingerprint' => 'fp',
+    'created_at' => time(),
+    'expires_at' => time() + 3600,
+    'last_used_at' => time(),
+]);
+ok($storeProbe->rotate($probeSelector, hash('sha256', 'v1'), ['validator_hash' => hash('sha256', 'v2')]) === true, 'compare-and-swap rotation applies against the current hash');
+ok($storeProbe->rotate($probeSelector, hash('sha256', 'v1'), ['validator_hash' => hash('sha256', 'v3')]) === false, 'compare-and-swap rotation refuses a stale expectation');
+ok(($storeProbe->find($probeSelector)['validator_hash'] ?? '') === hash('sha256', 'v2'), 'refused rotation leaves the winner state intact');
+ok($storeProbe->rotate($probeSelector, hash('sha256', 'v2'), ['validator_hash' => hash('sha256', 'v4'), 'fingerprint' => 'forged', 'account_id' => 'other', 'selector' => 'forged']) === true, 'rotation accepts operational updates');
+$probeRow = $storeProbe->find($probeSelector) ?: [];
+ok(($probeRow['validator_hash'] ?? '') === hash('sha256', 'v4'), 'rotation applies the operational validator update');
+ok(($probeRow['fingerprint'] ?? '') === 'fp' && ($probeRow['account_id'] ?? '') === 'rem-id' && ($probeRow['selector'] ?? '') === $probeSelector, 'rotation cannot rewrite the frozen identity fields');
+$storeProbe->deleteForAccount('rem-id');
+ok($storeProbe->find($probeSelector) === null, 'account-wide revocation removes every chain');
+clearAuthSessionState();
 
 // --- Deferred completion and password-change session re-stamping ------------
 

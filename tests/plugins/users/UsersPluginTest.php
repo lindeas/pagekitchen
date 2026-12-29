@@ -25,6 +25,8 @@ require_once dirname(__DIR__, 2) . '/test-support.php';
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Request;
 use PageKitchen\Plugins\Users\Services\UsersException;
+use PageKitchen\Plugins\Auth\Services\RememberTokens;
+use PageKitchen\Plugins\Users\Services\UserRememberStore;
 use PageKitchen\Plugins\Users\Services\UserStore;
 use PageKitchen\Services\MigrationRunner;
 use PageKitchen\Services\SchemaVerifier;
@@ -333,6 +335,142 @@ usersLogin($kernel, 'admin', 'a brand new passphrase');
 ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) !== null, 'the new password authenticates after rotation');
 $store->setPasswordHash($created['id'], password_hash($password, PASSWORD_BCRYPT, ['cost' => 4]));
 
+// --- Remember-me token storage integration ---------------------------------------------
+
+// With the users provider active, chains live in the database beside the
+// accounts they authenticate; the static-first file store stays untouched.
+clearUsersAuthState();
+$rememberLoginPage = $kernel->handle(new Request('GET', '/login', [], [], []));
+preg_match('/name="csrf_token" value="([^"]+)"/', $rememberLoginPage->body(), $rememberCsrfMatch);
+$kernel->handle(new Request('POST', '/login', [], [
+    'username' => 'admin',
+    'password' => $password,
+    'csrf_token' => $rememberCsrfMatch[1] ?? '',
+    'remember_me' => '1',
+], []));
+$sqlChains = $connection->query('SELECT COUNT(*) FROM user_remember_tokens')->fetchColumn();
+ok((int)$sqlChains === 1, 'remembered login stores the chain in the database');
+ok(!is_file($root . '/data/auth/remember-tokens.json'), 'database-backed storage never touches the file store');
+$sqlRow = $connection->query('SELECT * FROM user_remember_tokens LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+ok(is_array($sqlRow) && strlen((string)($sqlRow['validator_hash'] ?? '')) === 64, 'sql chain stores only the validator hash');
+$rememberCookieName = RememberTokens::forKernel($kernel)->cookieName();
+$sqlEmission = end(RememberTokens::forKernel($kernel)->emittedCookies()) ?: [];
+ok(($sqlEmission['value'] ?? '') !== '', 'sql-backed issuance emits the token cookie');
+
+// End-to-end resumption through the SQL store: browser restart, no session,
+// and the chain rotates inside the database.
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+session_id('');
+$_SESSION = [];
+foreach (array_keys($_COOKIE) as $usersCookie) {
+    if (!str_ends_with((string)$usersCookie, '_rm')) {
+        unset($_COOKIE[$usersCookie]);
+    }
+}
+$_COOKIE[$rememberCookieName] = (string)$sqlEmission['value'];
+$resumeKernel = Kernel::boot($root);
+$resumeKernel->handle(new Request('GET', '/', [], [], []));
+$resumedUser = pk_apply_filter('auth.user', null, ['kernel' => $resumeKernel]);
+ok(is_array($resumedUser) && ($resumedUser['username'] ?? '') === 'admin', 'sql-backed chain resumes the database account');
+$rotatedRow = $connection->query('SELECT * FROM user_remember_tokens LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+ok(is_array($rotatedRow) && (string)($rotatedRow['validator_hash'] ?? '') !== (string)($sqlRow['validator_hash'] ?? ''), 'sql chain rotates at consumption');
+ok((string)($rotatedRow['previous_validator_hash'] ?? '') === (string)($sqlRow['validator_hash'] ?? ''), 'sql rotation records the previous hash');
+
+// Rotation can never rewrite the frozen identity fields — selector, owner,
+// and the issuance fingerprint stay immutable because passive revocation
+// depends on them.
+$sqlRememberStore = PageKitchen\Plugins\Users\Services\UserRememberStore::forKernel($resumeKernel);
+if ($sqlRememberStore !== null) {
+    $sqlSelector = (string)($rotatedRow['selector'] ?? '');
+    $sqlRememberStore->rotate($sqlSelector, (string)$rotatedRow['validator_hash'], [
+        'validator_hash' => hash('sha256', 'frozen-probe'),
+        'fingerprint' => 'forged',
+        'account_id' => '999',
+    ]);
+    $frozenRow = $connection->query('SELECT * FROM user_remember_tokens LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+    ok((string)($frozenRow['fingerprint'] ?? '') === (string)($rotatedRow['fingerprint'] ?? 'x'), 'sql rotation cannot rewrite the issuance fingerprint');
+    ok((string)($frozenRow['account_id'] ?? '') === (string)($rotatedRow['account_id'] ?? 'x'), 'sql rotation cannot rewrite the chain owner');
+    // Restore the winning validator so later scenarios see a coherent chain.
+    $sqlRememberStore->rotate($sqlSelector, hash('sha256', 'frozen-probe'), ['validator_hash' => (string)$rotatedRow['validator_hash']]);
+}
+
+// The flagship cross-plugin revocation: a password change through the users
+// store rewrites the fingerprint, killing the chain at its next presentation
+// without any write-time wiring between the plugins.
+$store->setPasswordHash($created['id'], password_hash('rotated passphrase', PASSWORD_BCRYPT, ['cost' => 4]));
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+session_id('');
+$_SESSION = [];
+foreach (array_keys($_COOKIE) as $usersCookie) {
+    if (!str_ends_with((string)$usersCookie, '_rm')) {
+        unset($_COOKIE[$usersCookie]);
+    }
+}
+$rotatedEmission = end(RememberTokens::forKernel($resumeKernel)->emittedCookies()) ?: [];
+$_COOKIE[$rememberCookieName] = (string)$rotatedEmission['value'];
+$revokedKernel = Kernel::boot($root);
+$revokedKernel->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $revokedKernel]) === null, 'password change kills the sql chain passively');
+ok((int)$connection->query('SELECT COUNT(*) FROM user_remember_tokens')->fetchColumn() === 0, 'fingerprint-mismatched sql chain deletes itself');
+$store->setPasswordHash($created['id'], password_hash($password, PASSWORD_BCRYPT, ['cost' => 4]));
+
+// Deactivation revokes chains the same way, through the same fingerprint.
+clearUsersAuthState();
+$deactLoginPage = $kernel->handle(new Request('GET', '/login', [], [], []));
+preg_match('/name="csrf_token" value="([^"]+)"/', $deactLoginPage->body(), $deactCsrfMatch);
+$kernel->handle(new Request('POST', '/login', [], [
+    'username' => 'admin',
+    'password' => $password,
+    'csrf_token' => $deactCsrfMatch[1] ?? '',
+    'remember_me' => '1',
+], []));
+ok((int)$connection->query('SELECT COUNT(*) FROM user_remember_tokens')->fetchColumn() === 1, 'deactivation fixture starts with one sql chain');
+$store->setActive($created['id'], false);
+$deactEmission = end(RememberTokens::forKernel($kernel)->emittedCookies()) ?: [];
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+session_id('');
+$_SESSION = [];
+foreach (array_keys($_COOKIE) as $usersCookie) {
+    if (!str_ends_with((string)$usersCookie, '_rm')) {
+        unset($_COOKIE[$usersCookie]);
+    }
+}
+$_COOKIE[$rememberCookieName] = (string)$deactEmission['value'];
+$deactKernel = Kernel::boot($root);
+$deactKernel->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $deactKernel]) === null, 'deactivation kills the sql chain passively');
+$store->setActive($created['id'], true);
+$connection->exec('DELETE FROM user_remember_tokens');
+
+// Store-level contract: compare-and-swap rotation refuses stale expectations,
+// and account revocation clears every chain the account holds.
+$sqlStore = UserRememberStore::forKernel($kernel);
+ok($sqlStore instanceof UserRememberStore, 'sql store resolves through the kernel connection');
+$probeSelector = bin2hex(random_bytes(12));
+$sqlStore->create([
+    'selector' => $probeSelector,
+    'account_id' => (string)$created['id'],
+    'validator_hash' => hash('sha256', 'probe-v1'),
+    'previous_validator_hash' => '',
+    'rotated_at' => time(),
+    'fingerprint' => 'probe-fp',
+    'created_at' => time(),
+    'expires_at' => time() + 3600,
+    'last_used_at' => time(),
+]);
+ok(($sqlStore->find($probeSelector)['account_id'] ?? null) === (string)$created['id'], 'sql store finds the created chain');
+ok($sqlStore->rotate($probeSelector, hash('sha256', 'probe-v1'), ['validator_hash' => hash('sha256', 'probe-v2')]) === true, 'sql compare-and-swap applies against the current hash');
+ok($sqlStore->rotate($probeSelector, hash('sha256', 'probe-v1'), ['validator_hash' => hash('sha256', 'probe-v3')]) === false, 'sql compare-and-swap refuses a stale expectation');
+ok(($sqlStore->find($probeSelector)['validator_hash'] ?? '') === hash('sha256', 'probe-v2'), 'refused sql rotation leaves the winner state intact');
+$sqlStore->deleteForAccount((string)$created['id']);
+ok($sqlStore->find($probeSelector) === null, 'sql account revocation removes every chain');
+
 // --- Public service filters ------------------------------------------------------------
 
 $found = pk_apply_filter('users.account.find', null, ['kernel' => $kernel, 'username' => 'ADMIN']);
@@ -370,6 +508,33 @@ $roleUpdate = pk_apply_filter('users.account.set_roles', null, [
 ]);
 ok(($roleUpdate['ok'] ?? null) === true, 'service role update succeeds');
 ok((pk_apply_filter('users.account.find', null, ['kernel' => $kernel, 'username' => 'serviceuser'])['roles'] ?? null) === ['member', 'reviewer'], 'service role update persists');
+
+// --- Static-first boundary: engagement probing never opens the database -------------------
+
+// The remember-me store swap resolves through the database connection. The
+// engagement probe constructs the token service for every anonymous render,
+// so storage resolution must stay lazy or static-first traffic would pay a
+// database connection it never uses. This listener observes resolutions
+// because registration is process-global and cannot be intercepted per kernel.
+$connectionResolutions = 0;
+pk_register_filter('database.connection', static function (mixed $value, array $context) use (&$connectionResolutions): mixed {
+    if ($value instanceof PDO) {
+        $connectionResolutions++;
+    }
+    return $value;
+});
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+session_id('');
+$_SESSION = [];
+$_COOKIE = [];
+$resolutionsBefore = $connectionResolutions;
+$staticKernel = Kernel::boot($root);
+$staticResponse = $staticKernel->handle(new Request('GET', '/', [], [], []));
+ok($staticResponse->status() === 200, 'anonymous static rendering works with users and auth active');
+ok($connectionResolutions === $resolutionsBefore, 'cookieless engagement probing never resolves the database connection');
+ok(session_status() === PHP_SESSION_NONE, 'cookieless probing still never starts a session');
 
 // --- Per-kernel isolation ---------------------------------------------------------------
 

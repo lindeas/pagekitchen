@@ -27,18 +27,19 @@ final class SessionManager
     /** Start or resume the shared feature session with enough server-side lifetime. */
     public function start(): void
     {
-        // Garbage collection must outlive the longest remember-me cookie;
-        // otherwise the server can delete a session file the browser still
-        // legitimately presents.
-        $requiredLifetime = max(
-            $this->positiveInt($this->config['lifetime'] ?? null, 7200),
-            $this->positiveInt($this->config['remember_me_lifetime'] ?? null, 2592000),
-        );
-        $this->session->start($requiredLifetime);
+        // Session files are authentication state, not credential storage:
+        // persistence across browser sessions lives in rotating remember-me
+        // chains, so garbage collection only has to outlive the idle timeout.
+        $this->session->start($this->positiveInt($this->config['lifetime'] ?? null, 7200));
     }
 
-    /** Create a fresh authenticated session payload after credential verification. */
-    public function createAuthenticated(array $user, string $fingerprint, bool $rememberMe): void
+    /**
+     * Create a fresh authenticated session payload after credential verification.
+     * The source records how identity was proven — a password, a deferred
+     * extension flow, or a remember-me chain — because step-up confirmation
+     * later treats them differently.
+     */
+    public function createAuthenticated(array $user, string $fingerprint, string $source): void
     {
         $this->start();
         if (!headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
@@ -52,13 +53,13 @@ final class SessionManager
         $_SESSION[self::AUTH_KEY] = [
             'user' => $user,
             'fingerprint' => $fingerprint,
-            'remember' => $rememberMe,
+            'source' => $source,
             'created' => $now,
             'rotated' => $now,
             'last_activity' => $now,
             'last_check' => $now,
         ];
-        $this->refreshCookie($rememberMe);
+        $this->refreshCookie();
     }
 
     /** Read the current authentication payload only when its shape is trustworthy. */
@@ -91,7 +92,7 @@ final class SessionManager
             session_regenerate_id(true);
         }
         $this->rotateCsrf();
-        $this->refreshCookie(false);
+        $this->refreshCookie();
     }
 
     /** Rotate the session id after the configured interval and report whether it did. */
@@ -101,10 +102,10 @@ final class SessionManager
         if ($interval > 0 && time() - $rotated >= $interval && !headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
             $payload['rotated'] = time();
-            // Rotation otherwise reissues the cookie with the boot-time lifetime
-            // of zero, silently downgrading a remembered login to a browser-session
-            // cookie.
-            $this->refreshCookie((bool)($payload['remember'] ?? false));
+            // Rotation reissues the cookie because the id changed. The cookie
+            // stays browser-scoped either way: cross-browser-session persistence
+            // belongs to remember-me chains, never to a long-lived session id.
+            $this->refreshCookie();
         } elseif (!is_numeric($payload['rotated'] ?? null)) {
             $payload['rotated'] = $rotated;
         }
@@ -138,13 +139,10 @@ final class SessionManager
         $_SESSION[self::CSRF_KEY] = bin2hex(random_bytes(32));
     }
 
-    /** Re-issue the session cookie with the lifetime matching remember-me. */
-    private function refreshCookie(bool $rememberMe): void
+    /** Re-issue the session cookie, always scoped to the browser session. */
+    private function refreshCookie(): void
     {
-        $expires = $rememberMe
-            ? time() + $this->positiveInt($this->config['remember_me_lifetime'] ?? null, 2592000)
-            : 0;
-        $this->session->refreshCookie($expires);
+        $this->session->refreshCookie(0);
     }
 
     private function positiveInt(mixed $value, int $default): int

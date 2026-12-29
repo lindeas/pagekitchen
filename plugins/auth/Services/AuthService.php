@@ -27,6 +27,7 @@ final class AuthService
     private UserDirectory $directory;
     private SessionManager $sessions;
     private ?LoginThrottle $throttle = null;
+    private bool $rememberResumed = false;
 
     private function __construct(private Kernel $kernel, private array $config)
     {
@@ -57,18 +58,23 @@ final class AuthService
     public function currentUser(): ?array
     {
         $payload = $this->sessions->authPayload();
-        if ($payload === null) {
-            return null;
-        }
         $now = time();
         $sessionConfig = is_array($this->config['session'] ?? null) ? $this->config['session'] : [];
-        $remember = (bool)($payload['remember'] ?? false);
-        $lifetimeKey = $remember ? 'remember_me_lifetime' : 'lifetime';
-        $lifetimeDefault = $remember ? 2592000 : 7200;
-        $lifetime = max(1, is_numeric($sessionConfig[$lifetimeKey] ?? null) ? (int)$sessionConfig[$lifetimeKey] : $lifetimeDefault);
-        if ($now - (int)$payload['last_activity'] > $lifetime) {
+        // One idle lifetime for every session, however it was established.
+        // Remember-me users hit this timeout like anyone else, but their chain
+        // resumes them transparently below — persistence belongs to rotating
+        // tokens, not to a long-lived session file.
+        $lifetime = max(1, is_numeric($sessionConfig['lifetime'] ?? null) ? (int)$sessionConfig['lifetime'] : 7200);
+        if ($payload !== null && $now - (int)$payload['last_activity'] > $lifetime) {
             $this->sessions->clearAuthentication();
-            return null;
+            $payload = null;
+        }
+        if ($payload === null) {
+            $this->resumeFromRemember();
+            $payload = $this->sessions->authPayload();
+            if ($payload === null) {
+                return null;
+            }
         }
 
         $revalidateInterval = max(0, is_numeric($sessionConfig['revalidate_interval'] ?? null) ? (int)$sessionConfig['revalidate_interval'] : 30);
@@ -109,15 +115,61 @@ final class AuthService
      * rendering guarantee depends on that discipline. When a session is
      * already active (the login flow, a form feature) or the request carries
      * the shared session cookie, resolution costs nothing extra and delegates
-     * fully. Persistent remember-me tokens must extend this engagement check
-     * when they arrive, because their cookie authenticates without a session.
+     * fully. A presented remember-me cookie also counts as engagement because
+     * it can authenticate without any session — resolution then consumes and
+     * rotates the chain, which is exactly the work the cookie pays for.
      */
     public function currentUserIfEngaged(): ?array
     {
-        if (session_status() !== PHP_SESSION_ACTIVE && !$this->kernel->session()->hasRequestCookie()) {
+        if (session_status() !== PHP_SESSION_ACTIVE
+            && !$this->kernel->session()->hasRequestCookie()
+            && !RememberTokens::forKernel($this->kernel)->hasRequestCookie()) {
             return null;
         }
         return $this->currentUser();
+    }
+
+    /**
+     * Resume authentication from a presented remember-me chain, once per
+     * service lifetime — one kernel serves one request, and a failed consume
+     * must never be retried inside it. A successful consume establishes the
+     * same authenticated session a password login would, marked by source so
+     * step-up confirmation can later tell remembered identity apart from
+     * freshly proven identity.
+     */
+    private function resumeFromRemember(): void
+    {
+        if ($this->rememberResumed) {
+            return;
+        }
+        $this->rememberResumed = true;
+        $tokens = RememberTokens::forKernel($this->kernel);
+        if (!$tokens->hasRequestCookie()) {
+            return;
+        }
+        $chain = $tokens->consume();
+        if ($chain === null) {
+            return;
+        }
+        try {
+            $account = $this->findAccountById((string)$chain['account_id']);
+        } catch (\Throwable) {
+            // Account-store unavailability refuses this resumption but keeps
+            // the rotated chain alive — the next request may succeed.
+            return;
+        }
+        if ($account === null
+            || !$account['active']
+            || !hash_equals((string)$chain['fingerprint'], (string)$account['fingerprint'])) {
+            // Passive revocation: the credential, activation, or roles changed
+            // since issuance, so every chain stamped with the old fingerprint
+            // dies here without any write-time wiring.
+            $tokens->revokePresented();
+            return;
+        }
+        $this->establishAccountSession($account, true, 'remember', $this->kernel->clientIp(), [
+            'request' => $this->kernel->request(),
+        ]);
     }
 
     /**
@@ -274,6 +326,9 @@ final class AuthService
     /** End only the authenticated identity, preserving unrelated feature session state. */
     public function logout(): void
     {
+        // The remember-me chain dies with its session: logout on one device
+        // must not leave a silent resumption path behind on it.
+        RememberTokens::forKernel($this->kernel)->revokePresented();
         $this->sessions->clearAuthentication();
     }
 
@@ -297,8 +352,31 @@ final class AuthService
     private function establishAccountSession(array $account, bool $rememberMe, string $source, string $ip, array $hookContext): array
     {
         $user = UserDirectory::publicAccount($account);
-        $this->sessions->createAuthenticated($user, $account['fingerprint'], $rememberMe);
-        if ($ip !== '') {
+        $this->sessions->createAuthenticated($user, $account['fingerprint'], $source);
+        // A resumption rotates its chain instead of issuing a new one; every
+        // other remember-me establishment issues a fresh chain. An explicit
+        // login without the checkbox revokes the presented chain — otherwise
+        // the device would silently re-authenticate later against the user's
+        // stated choice. Issuance is best-effort: private storage may be
+        // unwritable on a broken deployment, and that must never fail a login
+        // that already proved its credentials.
+        $tokens = RememberTokens::forKernel($this->kernel);
+        try {
+            if ($rememberMe && $source !== 'remember') {
+                $tokens->issue($account);
+            } elseif (!$rememberMe && $source !== 'remember') {
+                $tokens->revokePresented();
+            }
+        } catch (\Throwable) {
+            // Degraded remember-me never blocks authentication itself.
+        }
+        // Only fresh proof of the credential clears the guessing budget. A
+        // remember-me resumption is automatic and frequent, and it proves
+        // possession of a derivative token rather than the password — letting
+        // it clear the pair budget would let a victim's ordinary browsing
+        // silently erase an attacker's accumulated failures from a shared
+        // network address.
+        if ($ip !== '' && $source !== 'remember') {
             $this->throttle()->recordSuccess((string)$account['username'], $ip);
         }
         pk_do_hook('auth.login.success', array_merge($hookContext, [

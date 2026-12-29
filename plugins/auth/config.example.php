@@ -40,14 +40,31 @@ return [
     'navigation_label' => 'Log in',
 
     'session' => [
-        // Idle lifetime in seconds for a normal login. Default: 2 hours.
+        // Idle lifetime in seconds for every authenticated session. Default:
+        // 2 hours. Remember-me users hit the same timeout and resume
+        // transparently through their token chain.
         'lifetime' => 7200,
-        // Idle lifetime in seconds when "remember me" is checked. Default: 30 days.
-        'remember_me_lifetime' => 2592000,
         // Periodic session-id rotation interval in seconds. Default: 30 minutes.
         'regenerate_interval' => 1800,
         // How often revocation state is checked against the account provider.
         'revalidate_interval' => 30,
+    ],
+
+    'remember' => [
+        // Persistent "remember me" login through rotating selector/validator
+        // token chains. Default: enabled.
+        'enabled' => true,
+        // Chain lifetime in seconds, sliding forward at every rotation.
+        // Default: 30 days.
+        'lifetime' => 2592000,
+        // Race window in seconds for concurrent consumers of one cookie jar —
+        // a browser restoring many tabs at once must not read as cookie theft.
+        'rotation_grace' => 30,
+        // Private static-first token storage. The path must stay below data/
+        // and must not resolve into public_html through a symlink. Database-
+        // backed products replace the whole store through the documented
+        // auth.remember.store filter instead of this file.
+        'store_file' => 'data/auth/remember-tokens.json',
     ],
 
     'login' => [

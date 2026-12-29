@@ -155,11 +155,12 @@ The result is `null` or an array with `id`, `username`, `display_name`,
 exposed. When no provider is loaded the value stays `null` and optional
 integrations must accept that pass-through result.
 
-Resolution is engagement-aware: with no active session and no session cookie
-the filter returns `null` without starting one, so speculative use in page
-furniture is safe for anonymous traffic. When persistent remember-me tokens
-arrive, their cookie will join the engagement check because it authenticates
-without a session.
+Resolution is engagement-aware: with no active session, no session cookie,
+and no remember-me cookie the filter returns `null` without starting one, so
+speculative use in page furniture is safe for anonymous traffic. A presented
+remember-me cookie counts as engagement because it authenticates without a
+session; resolution then consumes and rotates the chain, which is exactly the
+work the cookie pays for.
 
 ## Route access enforcement
 
@@ -235,6 +236,8 @@ editing the neutral plugin.
 | `auth.logout`              | action | observe a completed logout               |
 | `auth.account.find`        | filter | look up an account by username           |
 | `auth.account.find_id`     | filter | look up an account by stable id          |
+| `auth.remember.store`      | filter | replace remember-me token storage        |
+| `auth.remember.theft`      | action | observe cloned-cookie chain revocation   |
 
 `auth.login.pre_auth` receives and returns `['errors' => []]`; the first
 error is shown and the password is not checked. Rejecting a sign-in
@@ -304,6 +307,60 @@ non-deferred approval failures. Its context contains only safe metadata: `kernel
 the password, raw POST, form data, or the request object. A deferred approval
 with a verification redirect is not a failure event.
 
+## Persistent remember-me tokens
+
+Remember-me is persistent authentication, so it is built from rotating
+selector/validator token chains rather than long-lived sessions. The cookie
+carries `selector:validator`; storage keeps only the validator hash, so a
+leaked token table does not leak usable credentials. Every consumption —
+which happens only when no valid authenticated session exists — rotates the
+validator through an atomic compare-and-swap and re-issues the cookie. An
+attacker who clones a cookie therefore cannot coexist with the victim: the
+first consumption rotates the chain, and the second presenter of the stale
+validator matches neither the current nor the freshly rotated previous hash,
+which reads as theft. Theft revokes the whole chain for victim and thief
+alike, expires the browser cookie, and fires `auth.remember.theft` with the
+account id, selector, client address, and time — never token material.
+
+Browsers restore many tabs at once, and every tab presents the same cookie
+concurrently. A short race window (`remember.rotation_grace`, default 30
+seconds) keeps the immediately previous validator acceptable without
+rotating, so legitimate tab storms never read as theft. A replay outside
+that window, or any window when grace is zero, is theft.
+
+Chains carry the account revocation fingerprint from issuance time. Password
+changes, deactivation, and role changes alter that fingerprint, so every
+chain dies passively at its next presentation with no write-time wiring
+between plugins. Logout revokes the presented chain server-side, and an
+explicit fresh login with the checkbox unchecked revokes it too — the user
+said the device must not persist, and it must not.
+
+| Key                       | Default                          | Meaning                             |
+|---------------------------|----------------------------------|-------------------------------------|
+| `remember.enabled`        | `true`                           | master switch; hides the checkbox   |
+| `remember.lifetime`       | `2592000` (30 days)              | chain lifetime, sliding at rotation |
+| `remember.rotation_grace` | `30`                             | race window; 0 disables it          |
+| `remember.store_file`     | `data/auth/remember-tokens.json` | static-first storage path           |
+
+Chain expiry slides forward at every rotation, so a chain in active use
+never dies of old age. That matches the proven persistent-login expectation,
+at the cost documented in the architecture notes.
+
+The default storage is one locked JSON document inside the private data
+directory — enough for small sites because consumption is rare and rows are
+few. Writers serialize through a lock file and publish by atomic rename, so
+concurrent readers only ever see complete documents. Database-backed products replace the whole store through the
+`auth.remember.store` filter, which receives the file-backed default and
+returns an object implementing the documented contract: `find`, `create`,
+`rotate` (atomic compare-and-swap reporting whether it applied), `delete`,
+`deleteForAccount`, and `prune`. The bundled `users` plugin is the reference
+implementation. A partial implementation disables the feature rather than
+rotating half-way, and storage failures refuse authentication without
+deleting anything, because a storage hiccup must never become mass token
+loss. Successful resumption fires `auth.login.success` with the source
+`remember`, so audit consumers can tell it apart from fresh credential
+proofs.
+
 ## Login form rendering slots
 
 Extensions add fields and controls to the login form through three HTML
@@ -362,15 +419,21 @@ site.
   have been issued in an attacker-fixed anonymous session. Sessions also
   rotate periodically and expire after the configured idle lifetime. Logout
   rotates them again.
-- "Remember me" extends only the configured idle lifetime and cookie
-  lifetime. It does not bypass revalidation. Server-side garbage-collection
-  lifetime is raised to cover the longest configured login lifetime.
+- "Remember me" never extends the session. Session cookies stay scoped to
+  the browser session and expire after one configured idle lifetime, because
+  a long-lived session id is an unrevocable bearer token. Persistence across
+  browser sessions belongs to rotating remember-me token chains instead;
+  remembered users hit the same idle timeout as anyone else and resume
+  transparently through their chain.
 - Login and logout forms share a session CSRF token. Logout is POST-only.
 - Every password attempt is recorded and judged in one locked operation, so
   parallel requests cannot pass a separate check before failures are written.
   Budgets apply per username+IP pair, per aggregate IP, and globally. The file
   store keeps opaque hashes, not raw usernames or addresses. Successful login
-  clears only the pair budget; aggregate IP and global cost remain.
+  clears only the pair budget; aggregate IP and global cost remain. Only fresh
+  proof of the credential clears: a remember-me resumption never does, because
+  it is automatic and frequent and would let a victim's ordinary browsing
+  erase an attacker's accumulated failures from a shared network address.
 - Account revocation is checked periodically. Missing or inactive accounts,
   password changes, and role changes invalidate the session.
 

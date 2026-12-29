@@ -116,7 +116,7 @@ to simulate web-server state. Keep that simulation explicit in the test.
 |---------------------------------|-----------------------------------------------------------------|
 | `AntispamPluginTest`            | tokens, throttle, scorer, quarantine, captcha, dependencies     |
 | `AssetServingTest`              | routed assets, traversal and source protection                  |
-| `AuthPluginTest`                | login, logout, CSRF, throttling, route access, providers        |
+| `AuthPluginTest`                | login, throttling, access, providers, remember-me chains        |
 | `BreadcrumbsTest`               | trail building, slug fallback, plugin shadowing, stylesheets    |
 | `ClientConnectionTest`          | trusted-proxy resolution, forwarded-proto trust, kernel wiring  |
 | `ConfigConsistencyTest`         | example/defaults key parity, secure capability defaults         |
@@ -132,7 +132,7 @@ to simulate web-server state. Keep that simulation explicit in the test.
 | `PluginAndViewTest`             | plugin capabilities, config merge, theme/plugin view fallback   |
 | `RoutingTest`                   | query mode, subdirectories, methods, redirects, headers         |
 | `SitemapGeneratorTest`          | published URL inventory and XML generation                      |
-| `UsersPluginTest`               | account store, auth provider integration, provisioning CLI      |
+| `UsersPluginTest`               | account store, auth provider, remember-me storage, operator CLI |
 
 Coverage is still thin for end-to-end web-server execution; the suite exercises the kernel in-process instead. Add focused tests when that area changes.
 

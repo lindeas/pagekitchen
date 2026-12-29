@@ -7,6 +7,7 @@ use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 use PageKitchen\Plugins\Auth\Services\AuthService;
 use PageKitchen\Plugins\Auth\Services\RedirectTarget;
+use PageKitchen\Plugins\Auth\Services\RememberTokens;
 
 /**
  * Login and logout controller for the optional authentication plugin.
@@ -145,6 +146,7 @@ final class AuthController
             'username' => $username,
             'csrf_token' => $service->csrfToken(),
             'redirect' => $redirect,
+            'remember_enabled' => RememberTokens::forKernel($this->kernel)->enabled(),
             'extension_fields' => $slots['fields'],
             'extension_controls' => $slots['controls'],
             'extension_links' => $slots['links'],

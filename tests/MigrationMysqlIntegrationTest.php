@@ -135,9 +135,10 @@ $runner = new MigrationRunner($pdo, [
 ]);
 $applied = $runner->apply(static function (): void {
 });
-ok($applied['applied'] === 1 && in_array('users', array_map('strval', $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) ?: []), true), 'shipped mysql migration creates the users table');
+$tables = array_map('strval', $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) ?: []);
+ok($applied['applied'] === 2 && in_array('users', $tables, true) && in_array('user_remember_tokens', $tables, true), 'shipped mysql migrations create the users and token tables');
 $files = array_map(static fn(array $f): string => $f['file'], $runner->files('users'));
-ok($files === ['2026-12-29-0000_users_table.mysql.sql'], 'only the mysql variant of the users schema applies');
+ok($files === ['2026-12-29-0000_users_table.mysql.sql', '2026-12-29-0001_user_remember_tokens.mysql.sql'], 'only the mysql variants of the users schema apply');
 
 $verifier = new SchemaVerifier($pdo);
 $verify = $verifier->verify($root . '/plugins/users/database/schema.mysql.sql');
@@ -187,7 +188,7 @@ ok($store->countUsers() === 4, 'multiple null emails coexist in the unique index
 // --- Ledger and lock cleanup behavior --------------------------------------------------
 
 $ledgerCount = (int)$pdo->query("SELECT COUNT(*) FROM schema_migrations WHERE owner = 'users'")->fetchColumn();
-ok($ledgerCount === 1, 'users owner recorded in the shared ledger');
+ok($ledgerCount === 2, 'users owner migrations recorded in the shared ledger');
 
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

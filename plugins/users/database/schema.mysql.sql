@@ -17,3 +17,18 @@ CREATE TABLE IF NOT EXISTS users (
     UNIQUE KEY users_username_unique (username),
     UNIQUE KEY users_email_unique (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Canonical remember-me token table shape: one row per rotating remember-me chain.
+CREATE TABLE IF NOT EXISTS user_remember_tokens (
+    selector VARCHAR(24) NOT NULL,
+    account_id INT UNSIGNED NOT NULL,
+    validator_hash CHAR(64) NOT NULL,
+    previous_validator_hash CHAR(64) NOT NULL DEFAULT '',
+    rotated_at INT UNSIGNED NOT NULL,
+    fingerprint CHAR(32) NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    expires_at INT UNSIGNED NOT NULL,
+    last_used_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (selector),
+    KEY user_remember_tokens_account (account_id),
+    KEY user_remember_tokens_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -20,7 +20,11 @@
 <?php // Trusted extension HTML: additional credential input fields render
 // with the inputs, before the remember-me row. ?>
         <?= $extension_fields ?? '' ?>
+<?php // A disabled remember-me feature renders no checkbox: users must never
+// be offered a control that silently does nothing. ?>
+<?php if (($remember_enabled ?? true) === true): ?>
         <label for="auth-remember" class="auth-remember"><input type="checkbox" id="auth-remember" name="remember_me" value="1"> Remember me</label>
+<?php endif; ?>
         <button type="submit">Log in</button>
 <?php // Trusted extension HTML: alternative sign-in controls (passkey
 // buttons and similar) render after the submit control inside the form. ?>

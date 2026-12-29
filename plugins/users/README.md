@@ -19,7 +19,13 @@ its pass-through default on kernels where the plugin is not loaded.
   account's revocation fingerprint from id, username, password hash,
   activation state, and roles. Every mutation this store performs changes one
   of those fields, so password changes, deactivation, and role changes revoke
-  existing sessions at the next revalidation without any token table.
+  existing sessions at the next revalidation without any write-time wiring.
+- **Remember-me token storage.** The plugin owns the `user_remember_tokens`
+  table and swaps it in as the remember-me chain store through the documented
+  `auth.remember.store` filter, so persistent-login chains share the backup,
+  pruning, and operational boundary of the accounts they authenticate. Chains
+  carry the same issuance-time fingerprint, so the same mutations revoke them
+  passively at their next presentation — no cascade writes anywhere.
 - **Schema ownership.** The plugin ships its migrations and canonical schema
   in its own directory; `php scripts/migrate.php` discovers and applies them
   like any other owner's. See `docs/migrations.md`.
@@ -110,6 +116,12 @@ database account can log in through the auth plugin the moment the schema is
 applied. No configuration in the auth plugin is required; configuration-backed
 accounts continue to work as a fallback when no database account matches.
 
+The same schema application activates database-backed remember-me storage
+through `auth.remember.store`. When no connection resolves the filter passes
+the file-backed default through unchanged: a chain store briefly split across
+two backends is still better than none, and chains never migrate between
+them — a cookie whose chain lives in the other store is simply unknown there.
+
 ## Operator CLI
 
 ```bash
@@ -131,6 +143,8 @@ roots.
 - **auth** — optional consumer; the provider feeds its account contract but
   works without it for downstream tooling that only needs account management.
 - Future registration, profile, administration, and auth-methods plugins
-  consume the service filters above. Two-factor secrets, passkeys, and
-  remember-me tokens live in those plugins' own tables, never in the `users`
-  table: this schema stays minimal by design.
+  consume the service filters above. Two-factor secrets and passkeys live in
+  those plugins' own tables, never in the `users` table: the account schema
+  stays minimal by design. Remember-me chains are the one deliberate
+  exception because they authenticate these accounts directly — they live in
+  the plugin-owned `user_remember_tokens` table beside them.

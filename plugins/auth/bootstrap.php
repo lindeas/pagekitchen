@@ -37,6 +37,11 @@ use PageKitchen\Plugins\Auth\Services\RedirectTarget;
  *       consumed by the controller, not registered here; the README documents
  *       placement, the form-values re-population contract, and the rule that
  *       slots never render on the authenticated session page.
+ *
+ *   auth.remember.store — filter: replace remember-me token storage. Consumed
+ *       by RememberTokens, not registered here. auth.remember.theft is the
+ *       action event fired when cloned-cookie detection revokes a chain. The
+ *       README documents the chain model and the store contract.
  */
 
 // A reachable login flow needs a visible entry point by default. An empty

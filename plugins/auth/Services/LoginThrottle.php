@@ -98,8 +98,10 @@ final class LoginThrottle
     }
 
     /**
-     * Successful authentication clears only the username+IP budget.
-     * Aggregate IP and global entries remain because they also measure cost
+     * Freshly proven authentication clears only the username+IP budget —
+     * callers skip this entirely for remember-me resumptions, which prove a
+     * derivative token rather than the credential. Aggregate IP and global
+     * entries remain because they also measure cost
      * and password spraying across many usernames.
      */
     public function recordSuccess(string $username, string $ip): void

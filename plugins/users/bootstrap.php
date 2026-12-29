@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 use PageKitchen\Core\Kernel;
+use PageKitchen\Plugins\Users\Services\UserRememberStore;
 use PageKitchen\Plugins\Users\Services\UsersException;
 use PageKitchen\Plugins\Users\Services\UserStore;
 
@@ -20,6 +21,12 @@ use PageKitchen\Plugins\Users\Services\UserStore;
  *       roles, display_name, data) or the incoming value when unknown
  *
  *   auth.account.find_id — filter: same, keyed by stable account id.
+ *
+ *   auth.remember.store — filter: replace remember-me token storage with the
+ *       database-backed implementation. Chains then live in the same backup,
+ *       pruning, and operational boundary as the accounts they belong to.
+ *       When no database connection resolves, the incoming file-backed
+ *       default passes through unchanged.
  *
  * Account-management service filters consumed by sibling features such as
  * registration, profile, or administration plugins. None of them exposes
@@ -97,6 +104,20 @@ pk_register_filter('auth.account.find_id', static function (mixed $value, array 
         return $value;
     }
     return $store->findById($id) ?? $value;
+});
+
+// Remember-me chains belong with the accounts they authenticate: one backup
+// boundary, one pruning story, and the compare-and-swap rotation atomicity a
+// database gives for free. The swap happens only when a connection actually
+// resolves; otherwise the file-backed default keeps serving because a chain
+// store split across two backends is still better than none.
+pk_register_filter('auth.remember.store', static function (mixed $value, array $context): mixed {
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('users') !== true) {
+        return $value;
+    }
+    $store = UserRememberStore::forKernel($kernel);
+    return $store ?? $value;
 });
 
 pk_register_filter('users.account.find', static function (mixed $value, array $context): mixed {

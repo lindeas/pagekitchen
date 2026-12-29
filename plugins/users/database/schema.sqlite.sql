@@ -15,3 +15,18 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users (username);
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users (email);
+-- Canonical remember-me token table shape: one row per rotating remember-me chain.
+CREATE TABLE IF NOT EXISTS user_remember_tokens (
+    selector VARCHAR(24) NOT NULL,
+    account_id INTEGER NOT NULL,
+    validator_hash CHAR(64) NOT NULL,
+    previous_validator_hash CHAR(64) NOT NULL DEFAULT '',
+    rotated_at INTEGER NOT NULL,
+    fingerprint CHAR(32) NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    PRIMARY KEY (selector)
+);
+CREATE INDEX IF NOT EXISTS user_remember_tokens_account ON user_remember_tokens (account_id);
+CREATE INDEX IF NOT EXISTS user_remember_tokens_expires ON user_remember_tokens (expires_at);

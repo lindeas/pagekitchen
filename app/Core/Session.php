@@ -51,13 +51,31 @@ final class Session
         session_start();
     }
 
-    /** Re-issue the session cookie after rotation or a remember-me change. */
+    /** Re-issue the session cookie after a rotation or privilege change. */
     public function refreshCookie(int $expires = 0): void
     {
         if (headers_sent() || session_status() !== PHP_SESSION_ACTIVE) {
             return;
         }
         setcookie(session_name(), session_id(), $this->cookieParams($expires));
+    }
+
+    /**
+     * Emit a companion cookie under the same installation contract.
+     *
+     * Persistent feature cookies — a remember-me token is the reference use —
+     * must live under the exact same base-path scope, transport flag, and
+     * attribute policy as the session cookie, or a copy deployed beside
+     * another one reads its neighbor's tokens. Emitting them anywhere else
+     * would duplicate that security-sensitive derivation and drift from it.
+     * Passing an expiry in the past clears the cookie.
+     */
+    public function companionCookie(string $name, string $value, int $expires): void
+    {
+        if ($name === '' || headers_sent()) {
+            return;
+        }
+        setcookie($name, $value, $this->cookieParams($expires));
     }
 
     public function name(): string
