@@ -86,10 +86,14 @@ session at its next revalidation.
 
 ## External account providers
 
-Database-backed products normally keep accounts in product-owned schema. They
-do that in a separate downstream plugin; this plugin must not know their
-classes or tables. A provider declares a hard dependency on `auth` and answers
-one or both lookup filters:
+Database-backed products normally keep accounts in product-owned schema. The
+bundled `users` plugin is the reference implementation of this contract and
+the right choice when a product has no account schema of its own. A custom
+provider lives in a separate downstream plugin; this plugin must not know
+their classes or tables. A provider whose only job is feeding this plugin
+should declare a hard dependency on `auth` in its manifest so it never loads
+pointlessly; broader account plugins like `users` integrate optionally
+instead. A provider answers one or both lookup filters:
 
 ```json
 "requires": {

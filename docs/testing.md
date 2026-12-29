@@ -112,23 +112,26 @@ to simulate web-server state. Keep that simulation explicit in the test.
 
 ## Current coverage
 
-| File                           | Verifies                                                        |
-|--------------------------------|-----------------------------------------------------------------|
-| `AntispamPluginTest`           | tokens, throttle, scorer, quarantine, captcha, dependencies     |
-| `AssetServingTest`             | routed assets, traversal and source protection                  |
-| `AuthPluginTest`               | login, logout, CSRF, throttling, route access, providers        |
-| `BreadcrumbsTest`              | trail building, slug fallback, plugin shadowing, stylesheets    |
-| `ConfigConsistencyTest`        | example/defaults key parity, secure capability defaults         |
-| `ContactPluginTest`            | contact end-to-end, delivery, antispam integration              |
-| `ContentRepositoryTest`        | frontmatter, nested content, path traversal refusal             |
-| `DatabasePluginTest`           | capability gate, lazy SQLite PDO, dependency and path safety    |
-| `DatabaseMysqlIntegrationTest` | live connections, writes, PDO class, collation, password safety |
-| `ExtensionHooksTest`           | site, navigation, footer, license, social, and asset filters    |
-| `HeadTest`                     | metadata, navigation, footer, license, social, and assets       |
-| `MarkdownTest`                 | formatting subset, escaping, unsafe URL handling                |
-| `PluginAndViewTest`            | plugin capabilities, config merge, theme/plugin view fallback   |
-| `RoutingTest`                  | query mode, subdirectories, methods, redirects, headers         |
-| `SitemapGeneratorTest`         | published URL inventory and XML generation                      |
+| File                            | Verifies                                                        |
+|---------------------------------|-----------------------------------------------------------------|
+| `AntispamPluginTest`            | tokens, throttle, scorer, quarantine, captcha, dependencies     |
+| `AssetServingTest`              | routed assets, traversal and source protection                  |
+| `AuthPluginTest`                | login, logout, CSRF, throttling, route access, providers        |
+| `BreadcrumbsTest`               | trail building, slug fallback, plugin shadowing, stylesheets    |
+| `ConfigConsistencyTest`         | example/defaults key parity, secure capability defaults         |
+| `ContactPluginTest`             | contact end-to-end, delivery, antispam integration              |
+| `ContentRepositoryTest`         | frontmatter, nested content, path traversal refusal             |
+| `DatabasePluginTest`            | capability gate, lazy SQLite PDO, dependency and path safety    |
+| `DatabaseMysqlIntegrationTest`  | live connections, writes, PDO class, collation, password safety |
+| `ExtensionHooksTest`            | site, navigation, footer, license, social, and asset filters    |
+| `HeadTest`                      | metadata, navigation, footer, license, social, and assets       |
+| `MarkdownTest`                  | formatting subset, escaping, unsafe URL handling                |
+| `MigrationMysqlIntegrationTest` | live DDL semantics, named locks, mysql variants, users schema   |
+| `MigrationRunnerTest`           | ledger lifecycle, driver variants, lint, verify, resolve        |
+| `PluginAndViewTest`             | plugin capabilities, config merge, theme/plugin view fallback   |
+| `RoutingTest`                   | query mode, subdirectories, methods, redirects, headers         |
+| `SitemapGeneratorTest`          | published URL inventory and XML generation                      |
+| `UsersPluginTest`               | account store, auth provider integration, provisioning CLI      |
 
 Coverage is still thin for end-to-end web-server execution; the suite exercises the kernel in-process instead. Add focused tests when that area changes.
 

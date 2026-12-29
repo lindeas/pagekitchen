@@ -1,0 +1,510 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Users plugin end-to-end tests.
+ *
+ * Covers the capability and dependency guards, the shipped migration files
+ * applied through the neutral runner, the account store's validation and
+ * mutation behavior, the authentication-provider integration with real
+ * logins, fingerprint-driven session revocation, the public service filters,
+ * per-kernel isolation, and the operator CLI.
+ *
+ * Run: php tests/plugins/users/UsersPluginTest.php
+ */
+
+// Same pre-output session ordering as the auth test: login flow assertions
+// need the hardened session machinery to behave as it does in a web request.
+ob_start();
+session_start();
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+
+require_once dirname(__DIR__, 3) . '/app/bootstrap.php';
+require_once dirname(__DIR__, 2) . '/test-support.php';
+
+use PageKitchen\Core\Kernel;
+use PageKitchen\Core\Request;
+use PageKitchen\Plugins\Users\Services\UsersException;
+use PageKitchen\Plugins\Users\Services\UserStore;
+use PageKitchen\Services\MigrationRunner;
+use PageKitchen\Services\SchemaVerifier;
+
+$passed = 0;
+$failed = 0;
+
+function ok(bool $condition, string $name): void
+{
+    global $passed, $failed;
+    if ($condition) {
+        $passed++;
+        echo "PASS  {$name}\n";
+    } else {
+        $failed++;
+        echo "FAIL  {$name}\n";
+    }
+}
+
+function tempRoot(string $prefix): string
+{
+    $root = sys_get_temp_dir() . '/' . $prefix . '-' . getmypid() . '-' . uniqid();
+    pk_test_register_cleanup($root);
+    mkdir($root, 0777, true);
+    return $root;
+}
+
+function makeUsersApp(bool $databaseEnabled, array $enabledPlugins, bool $forCli = false): string
+{
+    $root = tempRoot('pk-users-test');
+    mkdir($root . '/config/plugins', 0777, true);
+    mkdir($root . '/content/pages', 0777, true);
+    mkdir($root . '/plugins', 0777, true);
+    mkdir($root . '/data', 0777, true);
+    if ($forCli) {
+        // CLI subprocesses load the application through the root path, so
+        // their fixture links the real app code. Writing view fixtures into
+        // a symlinked app would land in the real repository, which is why
+        // the two fixture modes must not mix. CLI fixtures never render
+        // pages, so the real views are unused either way.
+        symlink(dirname(__DIR__, 3) . '/app', $root . '/app');
+    } else {
+        mkdir($root . '/app/Views/layouts', 0777, true);
+        mkdir($root . '/app/Views/pages', 0777, true);
+        mkdir($root . '/app/Views/errors', 0777, true);
+    }
+    symlink(dirname(__DIR__, 3) . '/plugins/database', $root . '/plugins/database');
+    symlink(dirname(__DIR__, 3) . '/plugins/users', $root . '/plugins/users');
+    symlink(dirname(__DIR__, 3) . '/plugins/auth', $root . '/plugins/auth');
+    touch($root . '/data/app.sqlite');
+
+    $enabled = '[' . implode(', ', array_map(static fn(string $plugin): string => "'" . $plugin . "'", $enabledPlugins)) . ']';
+    $databaseEnabledPhp = $databaseEnabled ? 'true' : 'false';
+    file_put_contents($root . '/config/pagekitchen.defaults.php', <<<PHP
+<?php
+return [
+    'site' => ['name' => 'Fixture', 'slogan' => '', 'base_url' => 'http://localhost', 'language' => 'en'],
+    'theme' => 'base',
+    'routing' => ['mode' => 'query'],
+    'navigation' => [],
+    'database' => ['enabled' => {$databaseEnabledPhp}],
+    'auth' => ['enabled' => true],
+    'plugins' => ['enabled' => {$enabled}],
+];
+PHP);
+    file_put_contents($root . '/config/plugins/database.conf.php', <<<'PHP'
+<?php
+return ['connection' => ['driver' => 'sqlite', 'sqlite' => ['file' => 'data/app.sqlite']]];
+PHP);
+    // The auth plugin is enabled with no configuration accounts: the users
+    // provider is the only account source in these fixtures. Revalidation on
+    // every request makes revocation assertions deterministic.
+    file_put_contents($root . '/config/plugins/auth.conf.php', <<<'PHP'
+<?php
+return ['users' => [], 'session' => ['revalidate_interval' => 0]];
+PHP);
+    file_put_contents($root . '/config/routes.php', <<<'PHP'
+<?php
+use PageKitchen\Controllers\PageController;
+return [
+    '/' => [PageController::class, 'home'],
+    '/{slug}' => [PageController::class, 'show'],
+];
+PHP);
+    if (!$forCli) {
+        file_put_contents($root . '/app/Views/layouts/base.php', 'layout[<?= $content ?>]');
+        file_put_contents($root . '/app/Views/pages/page.php', 'page:<?= $page["html"] ?? "" ?>');
+        file_put_contents($root . '/app/Views/errors/404.php', 'missing');
+    }
+    file_put_contents($root . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome body.\n");
+    return $root;
+}
+
+function migrateUsersSchema(Kernel $kernel): MigrationRunner
+{
+    $connection = pk_apply_filter('database.connection', null, ['kernel' => $kernel]);
+    $sources = [];
+    foreach ($kernel->plugins()->loaded() as $name => $info) {
+        if (is_dir($info['path'] . '/database/migrations')) {
+            $sources[] = ['owner' => (string)$name, 'dir' => $info['path'] . '/database/migrations', 'schema' => $info['path'] . '/database/schema.sqlite.sql'];
+        }
+    }
+    $runner = new MigrationRunner($connection, $sources);
+    $runner->apply(static function (): void {
+    });
+    return $runner;
+}
+
+function usersLogin(Kernel $kernel, string $username, string $password): string
+{
+    $response = $kernel->handle(new Request('GET', '/login', [], [], []));
+    preg_match('/name="csrf_token" value="([^"]+)"/', $response->body(), $match);
+    $csrf = $match[1] ?? '';
+    $kernel->handle(new Request('POST', '/login', [], [
+        'username' => $username,
+        'password' => $password,
+        'csrf_token' => $csrf,
+    ], []));
+    return $csrf;
+}
+
+function clearUsersAuthState(): void
+{
+    unset($_SESSION['pagekitchen_auth'], $_SESSION['pagekitchen_auth_csrf']);
+}
+
+$password = 'correct horse battery staple';
+
+// --- Capability and dependency guards -------------------------------------------
+
+$offRoot = makeUsersApp(false, ['database', 'users', 'auth']);
+$offKernel = Kernel::boot($offRoot);
+$offResponse = $offKernel->handle(new Request('GET', '/', [], [], []));
+ok($offResponse->status() === 200, 'disabled database capability leaves static rendering intact');
+ok(!in_array('users', array_keys($offKernel->plugins()->loaded()), true), 'users plugin skips cleanly without the database capability');
+
+$noDbPluginRoot = makeUsersApp(true, ['users', 'auth']);
+$noDbPluginKernel = Kernel::boot($noDbPluginRoot);
+$noDbPluginKernel->handle(new Request('GET', '/', [], [], []));
+// Hard dependencies resolve on demand: listing users alone is enough
+// because the manager loads the database plugin as its dependency.
+ok(in_array('users', array_keys($noDbPluginKernel->plugins()->loaded()), true), 'users plugin loads through dependency resolution alone');
+ok(in_array('database', array_keys($noDbPluginKernel->plugins()->loaded()), true), 'database plugin auto-loads as the users dependency');
+
+$noAuthRoot = makeUsersApp(true, ['database', 'users']);
+$noAuthKernel = Kernel::boot($noAuthRoot);
+$noAuthKernel->handle(new Request('GET', '/', [], [], []));
+ok(in_array('users', array_keys($noAuthKernel->plugins()->loaded()), true), 'users plugin loads without the auth plugin because the integration is optional');
+
+// --- Shipped migrations apply through the neutral runner -------------------------
+
+$root = makeUsersApp(true, ['database', 'users', 'auth']);
+$kernel = Kernel::boot($root);
+$kernel->handle(new Request('GET', '/', [], [], []));
+ok(in_array('users', array_keys($kernel->plugins()->loaded()), true), 'users plugin loads with database capability and dependency');
+
+$runner = migrateUsersSchema($kernel);
+$connection = pk_apply_filter('database.connection', null, ['kernel' => $kernel]);
+$tables = array_map('strval', $connection->query("SELECT name FROM sqlite_master WHERE type='table'")->fetchAll(PDO::FETCH_COLUMN) ?: []);
+ok(in_array('users', $tables, true), 'shipped migrations create the users table');
+$owners = array_keys($runner->status()['owners']);
+ok(in_array('users', $owners, true), 'migration ownership is scoped to the plugin name');
+
+$verifier = new SchemaVerifier($connection);
+$verify = $verifier->verify(dirname(__DIR__, 3) . '/plugins/users/database/schema.sqlite.sql');
+ok($verify['errors'] === [], 'canonical schema verifies against the migrated database');
+// The verifier must also pass on the MySQL parse of the shipped schema even
+// though the fixture runs sqlite: parsing is driver-independent.
+$parsedMysql = SchemaVerifier::parseSchema((string)file_get_contents(dirname(__DIR__, 3) . '/plugins/users/database/schema.mysql.sql'));
+ok(isset($parsedMysql['users']) && in_array('password_hash', $parsedMysql['users'], true), 'mysql canonical schema parses completely');
+
+// Lint every shipped migration file against the standard.
+$lintClean = true;
+foreach ($runner->files('users') as $file) {
+    if ($runner->lintFile($file['path'])['errors'] !== []) {
+        $lintClean = false;
+    }
+}
+ok($lintClean, 'shipped migration files pass the lint standard');
+
+// --- Store behavior: validation, conflicts, mutations -----------------------------
+
+$store = UserStore::forKernel($kernel);
+ok($store instanceof UserStore, 'store resolves through the kernel connection');
+
+$created = $store->create([
+    'username' => 'Admin',
+    'password_hash' => password_hash($password, PASSWORD_BCRYPT, ['cost' => 4]),
+    'email' => 'Admin@Example.com',
+    'display_name' => 'Site Administrator',
+    'roles' => ['admin'],
+]);
+ok(($created['username'] ?? null) === 'admin', 'usernames store lowercase');
+ok(($created['display_name'] ?? null) === 'Site Administrator', 'display name preserves casing');
+ok(($created['data']['email'] ?? null) === 'admin@example.com', 'emails store lowercase');
+ok(($created['roles'] ?? null) === ['admin'], 'roles round-trip');
+ok(($created['active'] ?? null) === true, 'new accounts default to active');
+ok(is_string($created['id']) && $created['id'] !== '', 'accounts expose a stable string id');
+
+ok(($store->findByUsername('ADMIN')['id'] ?? null) === $created['id'], 'username lookup is case-insensitive');
+ok(($store->findById($created['id'])['username'] ?? null) === 'admin', 'id lookup round-trips');
+ok($store->findById('abc') === null, 'non-numeric ids miss cleanly');
+
+$exception = null;
+try {
+    $store->create(['username' => 'admin', 'password_hash' => 'x']);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::DUPLICATE_USERNAME, 'duplicate usernames are rejected with a public code');
+
+$exception = null;
+try {
+    $store->create(['username' => 'other', 'password_hash' => 'x', 'email' => 'ADMIN@example.com']);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::DUPLICATE_EMAIL, 'duplicate emails reject case-insensitively');
+
+$exception = null;
+try {
+    $store->create(['username' => 'bad name!', 'password_hash' => 'x']);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::INVALID_USERNAME, 'invalid usernames are rejected');
+
+$exception = null;
+try {
+    $store->create(['username' => 'valid', 'password_hash' => 'x', 'email' => 'not-an-email']);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::INVALID_EMAIL, 'invalid emails are rejected');
+
+$exception = null;
+try {
+    $store->create(['username' => 'nohash']);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::INVALID_INPUT, 'missing password hash is rejected');
+
+$second = $store->create(['username' => 'member', 'password_hash' => password_hash('member pass phrase', PASSWORD_BCRYPT, ['cost' => 4])]);
+ok(($second['display_name'] ?? null) === 'member', 'display name falls back to the username');
+ok($store->countUsers() === 2, 'count reflects created accounts');
+
+$store->setRoles($second['id'], ['editor', 'author']);
+ok(($store->findById($second['id'])['roles'] ?? null) === ['author', 'editor'], 'role replacement sorts and stores');
+$store->setActive($second['id'], false);
+ok(($store->findById($second['id'])['active'] ?? null) === false, 'deactivation persists');
+$updated = $store->updateProfile($second['id'], ['display_name' => 'Member One', 'email' => 'member@example.com']);
+ok(($updated['display_name'] ?? null) === 'Member One' && ($updated['data']['email'] ?? null) === 'member@example.com', 'profile update persists both fields');
+
+$exception = null;
+try {
+    $store->updateProfile($second['id'], ['email' => 'admin@example.com']);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::DUPLICATE_EMAIL, 'profile updates cannot steal another account email');
+
+$exception = null;
+try {
+    $store->setActive('999', true);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::NOT_FOUND, 'mutating a missing account reports not found');
+
+$list = $store->listUsers();
+ok(count($list) === 2 && $list[0]['username'] === 'admin', 'listing orders by id');
+$public = UserStore::publicAccount($list[0]);
+ok(!array_key_exists('password_hash', $public) && !array_key_exists('fingerprint', $public), 'public accounts strip secrets');
+
+// --- Authentication integration ------------------------------------------------------
+
+clearUsersAuthState();
+usersLogin($kernel, 'admin', $password);
+$user = pk_apply_filter('auth.user', null, ['kernel' => $kernel]);
+ok(is_array($user) && ($user['username'] ?? '') === 'admin', 'database account logs in through the auth plugin');
+ok(in_array('admin', (array)($user['roles'] ?? []), true), 'database roles reach the session');
+ok(($user['data']['email'] ?? null) === 'admin@example.com', 'account data reaches the session without secrets');
+ok(!array_key_exists('password_hash', (array)$user), 'session user never carries the password hash');
+
+clearUsersAuthState();
+usersLogin($kernel, 'admin', 'wrong password');
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) === null, 'wrong passwords do not authenticate');
+
+// Deactivation revokes the live session at the next revalidation.
+clearUsersAuthState();
+usersLogin($kernel, 'admin', $password);
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) !== null, 'session established before deactivation');
+$store->setActive($created['id'], false);
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) === null, 'deactivation revokes the session at revalidation');
+$store->setActive($created['id'], true);
+
+// Password changes revoke through the fingerprint as well.
+clearUsersAuthState();
+usersLogin($kernel, 'admin', $password);
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) !== null, 'session established before password change');
+$store->setPasswordHash($created['id'], password_hash('a brand new passphrase', PASSWORD_BCRYPT, ['cost' => 4]));
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) === null, 'password change revokes the session at revalidation');
+clearUsersAuthState();
+usersLogin($kernel, 'admin', 'a brand new passphrase');
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) !== null, 'the new password authenticates after rotation');
+$store->setPasswordHash($created['id'], password_hash($password, PASSWORD_BCRYPT, ['cost' => 4]));
+
+// --- Public service filters ------------------------------------------------------------
+
+$found = pk_apply_filter('users.account.find', null, ['kernel' => $kernel, 'username' => 'ADMIN']);
+ok(is_array($found) && ($found['username'] ?? null) === 'admin' && !array_key_exists('password_hash', (array)$found), 'service find is case-insensitive and public-safe');
+
+$createdThroughFilter = pk_apply_filter('users.account.create', null, [
+    'kernel' => $kernel,
+    'username' => 'serviceuser',
+    'password_hash' => password_hash('service pass phrase', PASSWORD_BCRYPT, ['cost' => 4]),
+    'roles' => ['member'],
+]);
+ok(($createdThroughFilter['ok'] ?? null) === true && ($createdThroughFilter['account']['username'] ?? null) === 'serviceuser', 'service create returns the public account');
+
+$conflict = pk_apply_filter('users.account.create', null, [
+    'kernel' => $kernel,
+    'username' => 'serviceuser',
+    'password_hash' => 'x',
+]);
+ok(($conflict['ok'] ?? null) === false && ($conflict['error'] ?? null) === 'duplicate_username', 'service create surfaces conflict codes');
+
+$listed = pk_apply_filter('users.account.list', null, ['kernel' => $kernel]);
+ok(is_array($listed) && ($listed['count'] ?? 0) === 3 && count((array)$listed['accounts']) === 3, 'service list returns accounts and total count');
+$listedSecrets = false;
+foreach ((array)$listed['accounts'] as $account) {
+    if (array_key_exists('password_hash', (array)$account)) {
+        $listedSecrets = true;
+    }
+}
+ok(!$listedSecrets, 'service list strips secrets from every row');
+
+$roleUpdate = pk_apply_filter('users.account.set_roles', null, [
+    'kernel' => $kernel,
+    'id' => $createdThroughFilter['account']['id'],
+    'roles' => ['member', 'reviewer'],
+]);
+ok(($roleUpdate['ok'] ?? null) === true, 'service role update succeeds');
+ok((pk_apply_filter('users.account.find', null, ['kernel' => $kernel, 'username' => 'serviceuser'])['roles'] ?? null) === ['member', 'reviewer'], 'service role update persists');
+
+// --- Per-kernel isolation ---------------------------------------------------------------
+
+// A kernel without the users plugin in the same process must see the neutral
+// pass-through defaults even though this process already registered every
+// filter through the enabled fixture above.
+$isolatedRoot = makeUsersApp(true, ['database', 'auth']);
+$isolatedKernel = Kernel::boot($isolatedRoot);
+$isolatedKernel->handle(new Request('GET', '/', [], [], []));
+ok(!in_array('users', array_keys($isolatedKernel->plugins()->loaded()), true), 'isolation fixture does not load users');
+ok(pk_apply_filter('users.account.find', null, ['kernel' => $isolatedKernel, 'username' => 'admin']) === null, 'isolated kernel sees pass-through account find');
+ok(pk_apply_filter('users.account.list', null, ['kernel' => $isolatedKernel]) === null, 'isolated kernel sees pass-through account list');
+ok(pk_apply_filter('auth.account.find', null, ['kernel' => $isolatedKernel, 'username' => 'admin']) === null, 'isolated kernel sees no provided auth account');
+
+// --- Operator CLI -------------------------------------------------------------------------
+
+// The list command is non-interactive; password flows are prompt-based and
+// covered through the store assertions above.
+$cliExit = 0;
+// The list fixture needs accounts, so it reuses the migrated database file
+// by copying it into an app-linked CLI root. PAGEKITCHEN_ROOT points the CLI
+// at the fixture because scripts derive their root from their own location.
+$listRoot = makeUsersApp(true, ['database', 'users', 'auth'], true);
+copy($root . '/data/app.sqlite', $listRoot . '/data/app.sqlite');
+$cliOutput = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($listRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/bin/users.php') . ' list 2>&1',
+    $cliOutput,
+    $cliExit
+);
+$cliText = implode("\n", $cliOutput);
+ok($cliExit === 0 && str_contains($cliText, 'admin') && str_contains($cliText, 'serviceuser'), 'CLI list renders fixture accounts');
+ok(!str_contains($cliText, '$2y$'), 'CLI list never prints password hashes');
+
+// The migrate CLI end-to-end on a fresh deployment root: discovery, apply,
+// status, and verify all agree.
+$cliRoot = makeUsersApp(true, ['database', 'users', 'auth'], true);
+$cliOut = [];
+$cliCode = 0;
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($cliRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --apply 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode === 0 && str_contains(implode("\n", $cliOut), 'users/2026'), 'migrate CLI discovers and applies plugin migrations');
+$cliOut = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($cliRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --status 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok(str_contains(implode("\n", $cliOut), 'APPLIED'), 'migrate CLI status reports applied plugin files');
+$cliOut = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($cliRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --verify 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode === 0 && str_contains(implode("\n", $cliOut), 'structure matches'), 'migrate CLI verify confirms the applied structure');
+$cliOut = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($cliRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --lint 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode === 0 && str_contains(implode("\n", $cliOut), 'lint: clean'), 'migrate CLI lint passes on shipped files');
+
+// create-admin is the initial-administrator provisioning path. Piped stdin
+// stands in for the interactive password prompt.
+$provisionRoot = makeUsersApp(true, ['database', 'users', 'auth'], true);
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --apply >/dev/null 2>&1'
+);
+$cliOut = [];
+$cliCode = 0;
+$provisionInput = escapeshellarg("provision passphrase 1\nprovision passphrase 1\n");
+exec(
+    'printf ' . $provisionInput . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/bin/users.php') . ' create-admin --username=boss --email=boss@example.com 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode === 0 && str_contains(implode("\n", $cliOut), 'boss'), 'create-admin provisions the initial administrator');
+$provisionConnection = new PDO('sqlite:' . $provisionRoot . '/data/app.sqlite');
+$provisionRow = $provisionConnection->query("SELECT roles, email, active FROM users WHERE username = 'boss'")->fetch(PDO::FETCH_ASSOC);
+ok(is_array($provisionRow) && str_contains((string)$provisionRow['roles'], 'admin'), 'provisioned administrator carries the admin role');
+ok(($provisionRow['email'] ?? null) === 'boss@example.com' && (int)$provisionRow['active'] === 1, 'provisioned administrator is active with the given email');
+$hashColumn = $provisionConnection->query("SELECT password_hash FROM users WHERE username = 'boss'")->fetchColumn();
+ok(is_string($hashColumn) && password_verify('provision passphrase 1', $hashColumn), 'provisioned password verifies against the stored hash');
+
+// Short passwords refuse before touching the database.
+$cliOut = [];
+exec(
+    'printf ' . escapeshellarg("short\nshort\n") . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/bin/users.php') . ' create-admin --username=weak 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode !== 0 && str_contains(implode("\n", $cliOut), '12 characters'), 'create-admin refuses short passwords');
+
+// set-password is the recovery path.
+$cliOut = [];
+exec(
+    'printf ' . escapeshellarg("recovered passphrase\nrecovered passphrase\n") . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/bin/users.php') . ' set-password --username=boss 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode === 0, 'set-password resets an existing account password');
+$hashColumn = (new PDO('sqlite:' . $provisionRoot . '/data/app.sqlite'))->query("SELECT password_hash FROM users WHERE username = 'boss'")->fetchColumn();
+ok(is_string($hashColumn) && password_verify('recovered passphrase', $hashColumn), 'recovered password verifies against the stored hash');
+
+// Baseline adoption: with no schema applied it must refuse, because nothing
+// proves the database already matches. After applying and wiping the ledger
+// (the pre-ledger adoption scenario) it must mark files without re-running.
+$baselineRoot = makeUsersApp(true, ['database', 'users', 'auth'], true);
+$cliOut = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($baselineRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --baseline 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode !== 0 && str_contains(implode("\n", $cliOut), 'refused'), 'baseline refuses when the structure does not match');
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($baselineRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --apply >/dev/null 2>&1'
+);
+(new PDO('sqlite:' . $baselineRoot . '/data/app.sqlite'))->exec('DROP TABLE schema_migrations');
+$cliOut = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($baselineRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --baseline 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode === 0 && str_contains(implode("\n", $cliOut), 'marked'), 'baseline adopts a matching pre-ledger database');
+$adoptedRows = (int)(new PDO('sqlite:' . $baselineRoot . '/data/app.sqlite'))->query("SELECT COUNT(*) FROM schema_migrations WHERE state = 'applied'")->fetchColumn();
+ok($adoptedRows >= 1, 'baseline ledger rows record the adoption as applied');
+
+clearUsersAuthState();
+ob_end_flush();
+echo "Results: {$passed} passed, {$failed} failed\n";
+exit($failed > 0 ? 1 : 0);

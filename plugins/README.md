@@ -35,8 +35,16 @@ plugins/<name>/
     Services/         domain logic, PageKitchen\Plugins\<Name>\Services
     Views/            templates, overridable by themes
     assets/           css/js/images, served through the asset route
+    database/         schema ownership: migrations/ and canonical schema.sql
     README.md         what the plugin does and how to configure it
 ```
+
+A plugin that owns tables keeps its timestamped SQL files in
+`database/migrations/` and its canonical shape in `database/schema.sql` (or
+the driver variants `schema.mysql.sql` / `schema.sqlite.sql`). The neutral
+`scripts/migrate.php` tool discovers enabled plugins automatically; the full
+contract lives in `docs/migrations.md`. Plugins without schema need no
+`database/` directory at all.
 
 The plugin name is lowercase kebab-case. Its namespace root is the same name
 in PascalCase: `site-contact` → `PageKitchen\Plugins\SiteContact`. The first
@@ -380,3 +388,4 @@ testable without network access. The test contract itself is in
 - `breadcrumbs` — Home › section › page trail derived from the URL hierarchy, with a theme-neutral default stylesheet. See [breadcrumbs/README.md](breadcrumbs/README.md).
 - `database` — optional lazy PDO connection provider for database-backed plugins, with explicit SQLite/MySQL/MariaDB configuration and no schema of its own. See [database/README.md](database/README.md).
 - `auth` — optional password authentication with configuration-backed or externally provided accounts, shared feature sessions, login throttling, and protected-route integration. See [auth/README.md](auth/README.md).
+- `users` — optional database-backed account provider: mutable accounts with stable ids, roles, activation state, owned schema and migrations, safe account-management service filters, and operator provisioning. See [users/README.md](users/README.md).

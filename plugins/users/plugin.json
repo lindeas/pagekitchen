@@ -1,0 +1,10 @@
+{
+  "name": "users",
+  "version": "1.0.0",
+  "description": "Database-backed account provider: mutable accounts, stable ids, roles, activation state, and account-management service filters",
+  "requires": {
+    "database": true,
+    "auth": false,
+    "plugins": ["database"]
+  }
+}

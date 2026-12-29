@@ -63,9 +63,15 @@ Theme and plugin assets stay in their source folders and are served by PageKitch
 
 Database-backed extensions are optional. The static site needs neither SQLite nor a database server. When a feature needs the bundled database provider, enable the core capability with `'database' => ['enabled' => true]`, copy `plugins/database/config.example.php` to `config/plugins/database.conf.php`, and configure the connection there. SQLite files must already exist and live outside `public_html`; create the initial empty file explicitly during provisioning because the plugin never creates a missing database file during a web request. Features that write also need the file and its directory writable by PHP because SQLite creates journal files beside the database. MySQL/MariaDB use the `pdo_mysql` extension. See `plugins/database/README.md` for the access and schema-ownership contract.
 
+Schema is never created during a web request. After enabling database-backed plugins, apply their migrations explicitly with `php scripts/migrate.php --apply` and re-run it on every update that ships new migration files. `--status` shows pending, applied, failed, and drifted files per owner. The full operator contract, including failure recovery with `--resolve` and adoption of pre-existing databases with `--baseline`, lives in `docs/migrations.md`.
+
 ## Authentication plugin deployment
 
 Password authentication is optional and database-independent. The static site does not start an authentication session. When a feature needs the bundled provider, enable the core capability with `'auth' => ['enabled' => true]`, enable `auth` in `plugins.enabled`, copy `plugins/auth/config.example.php` to `config/plugins/auth.conf.php`, and configure accounts or an external account-provider plugin there. Configuration-managed accounts store password hashes only, never plain passwords. Login throttling writes below `data/`, so that directory must be writable by the web server while remaining outside `public_html`. See `plugins/auth/README.md` for the account, session, hook, and protected-route contract.
+
+## Users plugin deployment
+
+Database-backed accounts are optional. When a feature needs them, enable the database capability and connection first, then list `users` in `plugins.enabled`, apply migrations, and provision the initial administrator with `php plugins/users/bin/users.php create-admin --username=<name>`. The command prompts for the password interactively; never pass passwords as command arguments. `set-password` on the same CLI is the account-recovery path. See `plugins/users/README.md` for the account shape, service filters, and provider integration contract.
 
 ## Contact plugin deployment
 
