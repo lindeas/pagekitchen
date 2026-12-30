@@ -223,24 +223,26 @@ These contracts exist so downstream products can restore proven
 multi-field sign-in, two-factor, reactivation, and redirect behavior without
 editing the neutral plugin.
 
-| Hook                       | Type   | Purpose                                  |
-|----------------------------|--------|------------------------------------------|
-| `auth.login.pre_auth`      | filter | reject before password verification      |
-| `auth.login.approve`       | filter | defer or reject after valid credentials  |
-| `auth.login.success`       | action | observe or scope a completed login       |
-| `auth.login.failure`       | action | observe a credential or approval failure |
-| `auth.login.redirect`      | filter | replace the final post-login location    |
-| `auth.login.form.fields`   | filter | render extra credential input fields     |
-| `auth.login.form.controls` | filter | render alternative sign-in controls      |
-| `auth.login.form.links`    | filter | render recovery and registration links   |
-| `auth.logout`              | action | observe a completed logout               |
-| `auth.account.find`        | filter | look up an account by username           |
-| `auth.account.find_id`     | filter | look up an account by stable id          |
-| `auth.remember.store`      | filter | replace remember-me token storage        |
-| `auth.remember.theft`      | action | observe cloned-cookie chain revocation   |
-| `auth.step_up.verify`      | filter | verify a non-password step-up proof      |
-| `auth.step_up.success`     | action | observe a completed step-up proof        |
-| `auth.step_up.failure`     | action | observe a failed or throttled step-up    |
+| Hook                        | Type   | Purpose                                  |
+|-----------------------------|--------|------------------------------------------|
+| `auth.login.pre_auth`       | filter | reject before password verification      |
+| `auth.login.approve`        | filter | defer or reject after valid credentials  |
+| `auth.login.success`        | action | observe or scope a completed login       |
+| `auth.login.failure`        | action | observe a credential or approval failure |
+| `auth.login.redirect`       | filter | replace the final post-login location    |
+| `auth.login.form.fields`    | filter | render extra credential input fields     |
+| `auth.login.form.controls`  | filter | render alternative sign-in controls      |
+| `auth.login.form.links`     | filter | render recovery and registration links   |
+| `auth.login.captcha_widget` | filter | render the required captcha widget       |
+| `auth.login.captcha_verify` | filter | verify the login captcha proof           |
+| `auth.logout`               | action | observe a completed logout               |
+| `auth.account.find`         | filter | look up an account by username           |
+| `auth.account.find_id`      | filter | look up an account by stable id          |
+| `auth.remember.store`       | filter | replace remember-me token storage        |
+| `auth.remember.theft`       | action | observe cloned-cookie chain revocation   |
+| `auth.step_up.verify`       | filter | verify a non-password step-up proof      |
+| `auth.step_up.success`      | action | observe a completed step-up proof        |
+| `auth.step_up.failure`      | action | observe a failed or throttled step-up    |
 
 `auth.login.pre_auth` receives and returns `['errors' => []]`; the first
 error is shown and the password is not checked. Rejecting a sign-in
@@ -308,7 +310,20 @@ non-deferred approval failures. Its context contains only safe metadata: `kernel
 `source`, `time`, and `throttle` with `pair_attempts`, `ip_attempts`,
 `global_attempts`, and `limited_buckets`. It deliberately does not receive
 the password, raw POST, form data, or the request object. A deferred approval
-with a verification redirect is not a failure event.
+with a verification redirect is not a failure event. The captcha status is
+`captcha` when the required humanity proof fails.
+
+`auth.login.captcha_widget` and `auth.login.captcha_verify` implement the
+optional login captcha described in the protection section below. The widget
+filter receives an empty string and returns trusted markup for inside the
+credential form; it fires only when the requirement is active for the
+visitor's address. The verify filter receives `null` plus `post` (raw POST,
+which contains the password — the same secrecy rules as above apply) and
+`ip`, and the chain's final value decides: exactly boolean `true` passes,
+`null` means no provider is present and the requirement stays inert, and
+anything else fails closed because a broken provider is a broken security
+control. A plugin that is not configured to provide captcha must pass the
+value through untouched rather than answering.
 
 ## Persistent remember-me tokens
 
@@ -510,6 +525,23 @@ site.
   resolved client address, not the proxy. The policy gates the login
   transport only: sessions are not address-bound, so a session established
   before or outside the policy keeps its normal lifetime.
+- An optional captcha can demand humanity proof once an address accumulates
+  too many failures: `login.captcha_after_failures` in plugin configuration
+  defaults to zero — disabled — because captcha trades the no-JavaScript
+  baseline and loads third-party scripts. The requirement keys on the
+  address, never the username pair, because the form must render the widget
+  before any username exists; it shares the throttle's per-address failure
+  counting, which stays active for this purpose even when every throttle
+  budget is zeroed. Verification runs before every other check — a missing
+  or failed proof never reveals whether the credentials were any good — and
+  failure audits with the status `captcha` and a message distinct from the
+  credential one, because a captcha the visitor can see needs no hiding.
+  The plugin owns only the decision and the counting. The proof itself is
+  provided through the documented captcha hooks — the antispam plugin
+  answers them when its independent `login_captcha` section is configured,
+  with third-party keys or the keyless self-hosted challenge — and with no
+  provider listening the requirement stays inert rather than locking anyone
+  out.
 
 Client addresses resolve through the core trusted-proxy boundary. Behind a
 reverse proxy or CDN the deployment must list the proxy in
@@ -522,8 +554,10 @@ rotate spoofed headers and never exhaust a budget at all.
 
 Login throttling writes `data/auth/login-attempts.json` by default. The path
 must stay below the private `data/` directory, and its real target must not
-escape that directory into `public_html` through a symlink. State is written
-through one locked file handle and pruned on use. Each bucket keeps only the
+escape that directory into `public_html` through a symlink. Mutations
+serialize through a sibling lock file and the state file itself is only ever
+replaced by atomic rename, so lockless readers — the captcha render decision
+is one — never see a torn document. State is pruned on use. Each bucket keeps only the
 newest timestamps needed for enforcement, and the pair/IP bucket count is
 capped; attacker-chosen usernames and addresses cannot grow the file without
 bound.

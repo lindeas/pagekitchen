@@ -3,6 +3,8 @@
 
 namespace PageKitchen\Plugins\Antispam\Services;
 
+use PageKitchen\Core\Session;
+
 /**
  * Optional captcha verification for the contact form.
  *
@@ -18,6 +20,13 @@ namespace PageKitchen\Plugins\Antispam\Services;
  * means no delivery. The operator explicitly chose captcha as the price of
  * submission; quietly bypassing it on network errors would defeat that
  * choice while appearing to keep it.
+ *
+ * A fourth provider, `challenge`, is self-hosted: it needs no keys and no
+ * network, because the proof is a locally rendered distorted image (or an
+ * arithmetic question on hosts without GD) verified against session state.
+ * It exists for operators who cannot or will not load third-party
+ * JavaScript — including no-JavaScript audiences — and it is deliberately
+ * documented as the lighter proof.
  */
 
 final class Captcha
@@ -46,23 +55,52 @@ final class Captcha
             'widget_class' => 'g-recaptcha',
             'csp' => ['www.google.com', 'www.gstatic.com'],
         ],
+        // Self-hosted proof: no endpoint, script, frame, or key — the
+        // challenge state lives in the feature session and verification is
+        // a local comparison. Only the input field name is shared shape.
+        'challenge' => [
+            'verify_url' => '',
+            'field' => 'pk-challenge-response',
+            'script' => '',
+            'widget_class' => 'pk-as-challenge',
+            'csp' => [],
+        ],
     ];
 
     /**
+     * The constructor takes the captcha configuration section itself, not
+     * the whole plugin configuration: which section a caller passes decides
+     * which surface this instance answers for. Forms and login configure
+     * theirs independently.
+     *
      * @param callable|null $transport Injectable HTTP POST transport for
      *   tests: receives URL and post fields, returns the raw response body.
+     * @param Session|null $session Feature session for the self-hosted
+     *   challenge provider; null only in unit tests that never use it.
      */
     public function __construct(
         private array $config,
         private $transport = null,
+        private ?Session $session = null,
+        // Which surface this instance serves. Only the self-hosted
+        // challenge cares: its session state is independent per surface so
+        // one surface never consumes the challenge another still displays.
+        private string $surface = 'form',
     ) {}
 
-    /** Captcha is active only when a known provider and both keys exist. */
+    /**
+     * Captcha is active for a known provider with both keys — except the
+     * self-hosted challenge, which has no keys and is active by name alone.
+     */
     public function enabled(): bool
     {
-        return $this->provider() !== null
-            && $this->siteKey() !== ''
-            && $this->secretKey() !== '';
+        if ($this->provider() === null) {
+            return false;
+        }
+        if ($this->isChallenge()) {
+            return true;
+        }
+        return $this->siteKey() !== '' && $this->secretKey() !== '';
     }
 
     public function siteKey(): string
@@ -92,6 +130,30 @@ final class Captcha
     }
 
     /**
+     * Trusted widget markup: the provider script plus the div it enhances.
+     * Escaped for HTML context; empty when captcha is not enabled, so a
+     * consumer can concatenate the result unconditionally.
+     */
+    public function widgetHtml(): string
+    {
+        if (!$this->enabled()) {
+            return '';
+        }
+        if ($this->isChallenge()) {
+            // Plain HTML by design: no script tag exists to strip, so the
+            // proof survives no-JavaScript clients and strict CSP alike.
+            return '<div class="' . htmlspecialchars($this->widgetClass(), ENT_QUOTES, 'UTF-8') . '">'
+                . '<label for="pk-challenge-response">'
+                . $this->challenge()->questionHtml()
+                . ' <input type="text" id="pk-challenge-response" name="' . htmlspecialchars($this->fieldName(), ENT_QUOTES, 'UTF-8')
+                . '" value="" autocomplete="off" required maxlength="20"></label></div>';
+        }
+        return '<script src="' . htmlspecialchars($this->scriptUrl(), ENT_QUOTES, 'UTF-8') . '" async defer></script>'
+            . '<div class="' . htmlspecialchars($this->widgetClass(), ENT_QUOTES, 'UTF-8')
+            . '" data-sitekey="' . htmlspecialchars($this->siteKey(), ENT_QUOTES, 'UTF-8') . '"></div>';
+    }
+
+    /**
      * Verify the visitor's response token against the provider.
      * Any anomaly — missing token, transport failure, malformed answer —
      * is a rejection; only a parseable `success: true` passes.
@@ -100,6 +162,9 @@ final class Captcha
     {
         if (!$this->enabled() || !is_string($response) || $response === '') {
             return false;
+        }
+        if ($this->isChallenge()) {
+            return $this->challenge()->verify($response);
         }
         $fields = [
             'secret' => $this->secretKey(),
@@ -116,6 +181,19 @@ final class Captcha
         return is_array($decoded) && ($decoded['success'] ?? false) === true;
     }
 
+    private function isChallenge(): bool
+    {
+        return strtolower(trim((string)($this->captchaConfig()['provider'] ?? ''))) === 'challenge';
+    }
+
+    private function challenge(): Challenge
+    {
+        // The pipeline always passes the kernel feature session. The
+        // fallback exists for unit tests only: a real deployment that
+        // reaches it would mint challenge state into a divergent cookie.
+        return new Challenge($this->session ?? new Session('pagekitchen_antispam'), $this->surface);
+    }
+
     private function provider(): ?array
     {
         $name = strtolower(trim((string)($this->captchaConfig()['provider'] ?? '')));
@@ -129,8 +207,7 @@ final class Captcha
 
     private function captchaConfig(): array
     {
-        $captcha = $this->config['captcha'] ?? [];
-        return is_array($captcha) ? $captcha : [];
+        return $this->config;
     }
 
     /** Default transport: plain HTTPS POST with a hard timeout, no SDK. */

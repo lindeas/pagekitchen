@@ -25,6 +25,10 @@
 <?php if (($remember_enabled ?? true) === true): ?>
         <label for="auth-remember" class="auth-remember"><input type="checkbox" id="auth-remember" name="remember_me" value="1"> Remember me</label>
 <?php endif; ?>
+<?php // Trusted captcha markup: the providing plugin renders the widget only
+// when this address must prove humanity, inside the form so the proof token
+// submits with the credentials. ?>
+        <?= $captcha_widget ?? '' ?>
         <button type="submit">Log in</button>
 <?php // Trusted extension HTML: alternative sign-in controls (passkey
 // buttons and similar) render after the submit control inside the form. ?>

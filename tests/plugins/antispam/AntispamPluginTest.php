@@ -23,6 +23,7 @@ use PageKitchen\Core\PluginRouteRegistry;
 use PageKitchen\Core\Request;
 use PageKitchen\Core\Session;
 use PageKitchen\Plugins\Antispam\Services\Captcha;
+use PageKitchen\Plugins\Antispam\Services\Challenge;
 use PageKitchen\Plugins\Antispam\Services\Pipeline;
 use PageKitchen\Plugins\Antispam\Services\Quarantine;
 use PageKitchen\Plugins\Antispam\Services\Scorer;
@@ -195,25 +196,106 @@ ok(!is_file($root . '/public_html/quarantine-target/q.log'), 'quarantine symlink
 
 // --- Captcha: verification with an injected transport, no network ---------
 
-$captchaOn = new Captcha([
-    'captcha' => ['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => 'secret'],
-], static fn(string $url, array $fields): string => json_encode(['success' => true]));
+$captchaOn = new Captcha(
+    ['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => 'secret'],
+    static fn(string $url, array $fields): string => json_encode(['success' => true]));
 ok($captchaOn->enabled(), 'captcha is enabled with provider and both keys');
 ok($captchaOn->fieldName() === 'cf-turnstile-response', 'captcha exposes the provider response field');
 ok($captchaOn->verify('token', '10.0.0.1'), 'captcha passes on a provider success');
 ok(!$captchaOn->verify('', '10.0.0.1'), 'captcha rejects an empty response token');
-$captchaFail = new Captcha([
-    'captcha' => ['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => 'secret'],
-], static fn(string $url, array $fields): string => json_encode(['success' => false]));
+$captchaFail = new Captcha(
+    ['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => 'secret'],
+    static fn(string $url, array $fields): string => json_encode(['success' => false]));
 ok(!$captchaFail->verify('token', '10.0.0.1'), 'captcha rejects a provider failure');
-$captchaBroken = new Captcha([
-    'captcha' => ['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => 'secret'],
-], static fn(string $url, array $fields): ?string => null);
+$captchaBroken = new Captcha(
+    ['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => 'secret'],
+    static fn(string $url, array $fields): ?string => null);
 ok(!$captchaBroken->verify('token', '10.0.0.1'), 'captcha fails closed on a transport error');
-$captchaOff = new Captcha(['captcha' => ['provider' => '', 'site_key' => '', 'secret_key' => '']]);
+$captchaOff = new Captcha(['provider' => '', 'site_key' => '', 'secret_key' => '']);
 ok(!$captchaOff->enabled(), 'captcha is disabled without a provider');
-$captchaHalf = new Captcha(['captcha' => ['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => '']]);
+$captchaHalf = new Captcha(['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => '']);
 ok(!$captchaHalf->enabled(), 'captcha stays disabled without both keys');
+
+// --- Challenge: the self-hosted no-JavaScript captcha provider -------------
+
+$_SESSION = [];
+$challengeClock = 400000;
+$challenge = new Challenge(new Session('pk_antispam_test'), 'form', static function () use (&$challengeClock): int {
+    return $challengeClock;
+}, true);
+// Prime the challenge through the render path, then read the minted answer
+// out of the session — tests must not guess what the image shows.
+$html = $challenge->questionHtml();
+ok(str_contains($html, 'data:image/png;base64,'), 'challenge renders an inline data-URI image when GD is present');
+ok(!str_contains($html, '<script'), 'challenge markup carries no JavaScript at all');
+$minted = $_SESSION['pagekitchen_antispam_challenge_form'] ?? [];
+ok(($minted['kind'] ?? '') === 'image' && strlen((string)($minted['answer'] ?? '')) === 5, 'challenge mints a five-character image code');
+ok((bool)preg_match('/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]+$/', (string)$minted['answer']), 'challenge code uses only unambiguous characters');
+$answer = (string)$minted['answer'];
+
+// Re-rendering must reuse the same challenge: refreshing the form must never
+// invalidate the image the visitor is reading.
+$again = $challenge->questionHtml();
+ok(($_SESSION['pagekitchen_antispam_challenge_form']['answer'] ?? '') === $answer, 're-rendering reuses the active challenge');
+
+ok(!$challenge->verify('wrong'), 'challenge rejects a wrong answer');
+ok(!$challenge->verify(''), 'challenge rejects an empty answer');
+ok(!$challenge->verify(null), 'challenge rejects a missing answer');
+ok(($challenge->verify(strtolower($answer))), 'challenge accepts the correct answer case-insensitively');
+ok(!isset($_SESSION['pagekitchen_antispam_challenge_form']), 'a passed challenge is consumed');
+ok(!$challenge->verify($answer), 'a consumed challenge cannot be replayed');
+
+// Expiry: an aged challenge fails and the next render mints a fresh one.
+$challenge->questionHtml();
+$expiredAnswer = (string)($_SESSION['pagekitchen_antispam_challenge_form']['answer'] ?? '');
+$challengeClock += 1300;
+ok(!$challenge->verify($expiredAnswer), 'an expired challenge never passes');
+
+// The arithmetic fallback for hosts without GD: mints a question, verifies
+// numerically, and never emits image markup.
+$_SESSION = [];
+$textChallenge = new Challenge(new Session('pk_antispam_test'), 'form', static function () use (&$challengeClock): int {
+    return $challengeClock;
+}, false);
+$textHtml = $textChallenge->questionHtml();
+ok(str_contains($textHtml, 'What is'), 'arithmetic fallback renders a plain-text question when GD is missing');
+ok(!str_contains($textHtml, 'data:image'), 'arithmetic fallback renders no image');
+$textMinted = $_SESSION['pagekitchen_antispam_challenge_form'] ?? [];
+ok(($textMinted['kind'] ?? '') === 'arithmetic', 'arithmetic fallback mints an arithmetic challenge');
+ok($textChallenge->verify((string)$textMinted['answer']), 'arithmetic challenge accepts the correct sum');
+$_SESSION = [];
+
+// Surface independence: consuming the login challenge must not kill the
+// challenge a form tab still displays, and the two mint independently.
+$_SESSION = [];
+$formChallenge = new Challenge(new Session('pk_antispam_test'), 'form', static function () use (&$challengeClock): int {
+    return $challengeClock;
+}, true);
+$loginChallenge = new Challenge(new Session('pk_antispam_test'), 'login', static function () use (&$challengeClock): int {
+    return $challengeClock;
+}, true);
+$formChallenge->questionHtml();
+$loginChallenge->questionHtml();
+$formAnswer = (string)($_SESSION['pagekitchen_antispam_challenge_form']['answer'] ?? '');
+$loginAnswer = (string)($_SESSION['pagekitchen_antispam_challenge_login']['answer'] ?? '');
+ok($formAnswer !== '' && $loginAnswer !== '', 'form and login surfaces mint independent challenges');
+ok($loginChallenge->verify($loginAnswer), 'login surface verifies its own challenge');
+ok(isset($_SESSION['pagekitchen_antispam_challenge_form']), 'consuming the login challenge leaves the form challenge alive');
+ok($formChallenge->verify($formAnswer), 'the form challenge still verifies after the login consumption');
+$_SESSION = [];
+
+// The Captcha service integration: the challenge provider needs no keys,
+// verifies locally, and advertises no CSP domains or external script.
+$challengeCaptcha = new Captcha(['provider' => 'challenge', 'site_key' => '', 'secret_key' => ''], null, new Session('pk_antispam_test'));
+ok($challengeCaptcha->enabled(), 'challenge provider is enabled by name alone, without keys');
+ok($challengeCaptcha->cspDomains() === [], 'challenge provider widens no CSP domains');
+ok($challengeCaptcha->fieldName() === 'pk-challenge-response', 'challenge provider exposes its input field name');
+$widget = $challengeCaptcha->widgetHtml();
+ok(!str_contains($widget, '<script') && str_contains($widget, 'name="pk-challenge-response"'), 'challenge widget renders no script and the answer input');
+$mintedAnswer = (string)($_SESSION['pagekitchen_antispam_challenge_form']['answer'] ?? '');
+ok($challengeCaptcha->verify($mintedAnswer), 'captcha service verifies the challenge locally');
+ok(!$challengeCaptcha->verify($mintedAnswer), 'captcha service cannot replay the consumed challenge');
+$_SESSION = [];
 
 // --- Pipeline: verdict logic without a kernel ------------------------------
 
@@ -319,6 +401,158 @@ $loaded = array_keys($depKernel->plugins()->loaded());
 ok(in_array('depuser', $loaded, true), 'dependent plugin loads');
 ok(in_array('depbase', $loaded, true), 'hard dependency loads automatically without being enabled');
 ok(!in_array('depbroken', $loaded, true), 'plugin with an unmet dependency is skipped');
+
+// --- Login captcha adapters: the auth plugin's hooks -----------------------
+
+// The adapters answer through the documented filters only. Verification of
+// the network round trip itself lives in the Captcha unit tests above with
+// an injected transport; here a missing token exercises the fail-closed
+// branch, which returns before any transport call.
+$loginCaptchaRoot = tempRoot('pk-login-captcha-test');
+mkdir($loginCaptchaRoot . '/config/plugins', 0777, true);
+mkdir($loginCaptchaRoot . '/content/pages', 0777, true);
+mkdir($loginCaptchaRoot . '/app/Views/layouts', 0777, true);
+mkdir($loginCaptchaRoot . '/app/Views/pages', 0777, true);
+mkdir($loginCaptchaRoot . '/app/Views/errors', 0777, true);
+mkdir($loginCaptchaRoot . '/plugins', 0777, true);
+symlink(dirname(__DIR__, 3) . '/plugins/antispam', $loginCaptchaRoot . '/plugins/antispam');
+file_put_contents($loginCaptchaRoot . '/config/pagekitchen.defaults.php', <<<PHP
+<?php
+return [
+    'site' => ['name' => 'Fixture', 'slogan' => '', 'base_url' => 'http://localhost', 'language' => 'en'],
+    'theme' => 'base',
+    'routing' => ['mode' => 'query'],
+    'database' => ['enabled' => false],
+    'auth' => ['enabled' => false],
+    'plugins' => ['enabled' => ['antispam']],
+];
+PHP);
+file_put_contents($loginCaptchaRoot . '/config/plugins/antispam.conf.php', <<<PHP
+<?php
+return ['login_captcha' => ['provider' => 'turnstile', 'site_key' => 'site-key', 'secret_key' => 'secret-key']];
+PHP);
+file_put_contents($loginCaptchaRoot . '/config/routes.php', "<?php\nreturn [];\n");
+file_put_contents($loginCaptchaRoot . '/app/Views/layouts/base.php', '<?= $content ?>');
+file_put_contents($loginCaptchaRoot . '/app/Views/pages/page.php', 'page');
+file_put_contents($loginCaptchaRoot . '/app/Views/errors/404.php', 'missing');
+file_put_contents($loginCaptchaRoot . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome.\n");
+$loginCaptchaKernel = Kernel::boot($loginCaptchaRoot);
+$loginCaptchaKernel->handle(new Request('GET', '/', [], [], []));
+
+$widget = pk_apply_filter('auth.login.captcha_widget', '', ['kernel' => $loginCaptchaKernel]);
+ok(str_contains($widget, 'cf-turnstile') && str_contains($widget, 'site-key') && str_contains($widget, 'api.js'),
+    'login captcha widget renders the provider script and div when captcha is enabled');
+
+$verdict = pk_apply_filter('auth.login.captcha_verify', null, [
+    'kernel' => $loginCaptchaKernel,
+    'post' => [],
+    'ip' => '10.9.9.9',
+]);
+ok($verdict === false, 'enabled captcha makes the login verify adapter a real provider that fails a missing token closed');
+
+// Without keys the plugin is not a provider at all: both filters pass their
+// values through untouched, which is what keeps the requirement inert.
+$noKeysRoot = tempRoot('pk-login-captcha-nokeys');
+mkdir($noKeysRoot . '/config/plugins', 0777, true);
+mkdir($noKeysRoot . '/content/pages', 0777, true);
+mkdir($noKeysRoot . '/app/Views/layouts', 0777, true);
+mkdir($noKeysRoot . '/app/Views/pages', 0777, true);
+mkdir($noKeysRoot . '/app/Views/errors', 0777, true);
+mkdir($noKeysRoot . '/plugins', 0777, true);
+symlink(dirname(__DIR__, 3) . '/plugins/antispam', $noKeysRoot . '/plugins/antispam');
+file_put_contents($noKeysRoot . '/config/pagekitchen.defaults.php', <<<PHP
+<?php
+return [
+    'site' => ['name' => 'Fixture', 'slogan' => '', 'base_url' => 'http://localhost', 'language' => 'en'],
+    'theme' => 'base',
+    'routing' => ['mode' => 'query'],
+    'database' => ['enabled' => false],
+    'auth' => ['enabled' => false],
+    'plugins' => ['enabled' => ['antispam']],
+];
+PHP);
+file_put_contents($noKeysRoot . '/config/plugins/antispam.conf.php', "<?php\nreturn [];\n");
+file_put_contents($noKeysRoot . '/config/routes.php', "<?php\nreturn [];\n");
+file_put_contents($noKeysRoot . '/app/Views/layouts/base.php', '<?= $content ?>');
+file_put_contents($noKeysRoot . '/app/Views/pages/page.php', 'page');
+file_put_contents($noKeysRoot . '/app/Views/errors/404.php', 'missing');
+file_put_contents($noKeysRoot . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome.\n");
+$noKeysKernel = Kernel::boot($noKeysRoot);
+$noKeysKernel->handle(new Request('GET', '/', [], [], []));
+
+$widget = pk_apply_filter('auth.login.captcha_widget', '', ['kernel' => $noKeysKernel]);
+ok($widget === '', 'login captcha widget stays empty when captcha is not configured');
+$verdict = pk_apply_filter('auth.login.captcha_verify', null, [
+    'kernel' => $noKeysKernel,
+    'post' => [],
+    'ip' => '10.9.9.9',
+]);
+ok($verdict === null, 'unconfigured captcha passes the verify verdict through so the requirement stays inert');
+
+// --- Surface separation: forms captcha and login captcha are independent ---
+
+// A kernel with only the forms surface configured must not answer the login
+// hooks at all — the inert passthrough is what keeps surfaces independent.
+$formsOnlyRoot = tempRoot('pk-captcha-forms-only');
+mkdir($formsOnlyRoot . '/config/plugins', 0777, true);
+mkdir($formsOnlyRoot . '/content/pages', 0777, true);
+mkdir($formsOnlyRoot . '/app/Views/layouts', 0777, true);
+mkdir($formsOnlyRoot . '/app/Views/pages', 0777, true);
+mkdir($formsOnlyRoot . '/app/Views/errors', 0777, true);
+mkdir($formsOnlyRoot . '/plugins', 0777, true);
+symlink(dirname(__DIR__, 3) . '/plugins/antispam', $formsOnlyRoot . '/plugins/antispam');
+file_put_contents($formsOnlyRoot . '/config/pagekitchen.defaults.php', <<<PHP
+<?php
+return [
+    'site' => ['name' => 'Fixture', 'slogan' => '', 'base_url' => 'http://localhost', 'language' => 'en'],
+    'theme' => 'base',
+    'routing' => ['mode' => 'query'],
+    'database' => ['enabled' => false],
+    'auth' => ['enabled' => false],
+    'plugins' => ['enabled' => ['antispam']],
+];
+PHP);
+file_put_contents($formsOnlyRoot . '/config/plugins/antispam.conf.php', <<<PHP
+<?php
+return ['captcha' => ['provider' => 'turnstile', 'site_key' => 'site-key', 'secret_key' => 'secret-key']];
+PHP);
+file_put_contents($formsOnlyRoot . '/config/routes.php', "<?php\nreturn [];\n");
+file_put_contents($formsOnlyRoot . '/app/Views/layouts/base.php', '<?= $content ?>');
+file_put_contents($formsOnlyRoot . '/app/Views/pages/page.php', 'page');
+file_put_contents($formsOnlyRoot . '/app/Views/errors/404.php', 'missing');
+file_put_contents($formsOnlyRoot . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome.\n");
+$formsOnlyKernel = Kernel::boot($formsOnlyRoot);
+$formsOnlyKernel->handle(new Request('GET', '/', [], [], []));
+
+$widget = pk_apply_filter('auth.login.captcha_widget', '', ['kernel' => $formsOnlyKernel]);
+ok($widget === '', 'forms-only captcha never renders on the login surface');
+$verdict = pk_apply_filter('auth.login.captcha_verify', null, [
+    'kernel' => $formsOnlyKernel,
+    'post' => [],
+    'ip' => '10.9.9.9',
+]);
+ok($verdict === null, 'forms-only captcha leaves the login verify verdict inert');
+
+// The mirror: a kernel with only the login surface configured renders no
+// captcha in the forms pipeline output.
+$pipeline = new Pipeline($root, [
+    'min_fill_seconds' => 0,
+    'rate_limit_per_ip' => 0,
+    'rate_limit_global' => 0,
+    'login_captcha' => ['provider' => 'turnstile', 'site_key' => 'site', 'secret_key' => 'secret'],
+], new Session('pk_antispam_test'));
+ok(!str_contains($pipeline->formFields(), 'cf-turnstile'), 'login-only captcha never renders on the forms surface');
+ok(!$pipeline->captcha()->enabled(), 'login-only captcha leaves the forms captcha disabled');
+ok($pipeline->loginCaptcha()->enabled(), 'the login surface answers from its own section');
+
+// The content security policy widens for whichever surface is active. The
+// forms-only kernel carries turnstile for forms: the login page still gets
+// the widened policy because the policy is global, and that is fine — the
+// widening is exactly the configured provider's domains either way.
+$headers = pk_apply_filter('security.headers', ['Content-Security-Policy' => "default-src 'self'; script-src 'self'"], ['kernel' => $formsOnlyKernel]);
+ok(str_contains($headers['Content-Security-Policy'] ?? '', 'challenges.cloudflare.com'), 'CSP widens for the forms surface provider');
+$bareHeaders = pk_apply_filter('security.headers', ['Content-Security-Policy' => "default-src 'self'; script-src 'self'"], ['kernel' => $noKeysKernel]);
+ok(!str_contains($bareHeaders['Content-Security-Policy'] ?? '', 'cloudflare'), 'CSP stays untouched when no surface configures captcha');
 
 PluginRouteRegistry::reset();
 

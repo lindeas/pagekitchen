@@ -25,6 +25,12 @@ use PageKitchen\Plugins\Antispam\Services\Pipeline;
  *       value: verdict array, initially ['verdict' => 'pass']
  *       context: kernel, form, post, values (validated fields),
  *                content_field (which key holds the long text)
+ *
+ * The plugin also answers the auth plugin's optional login-captcha hooks,
+ * served from the independent `login_captcha` configuration section so the
+ * two surfaces never switch each other on. No coupling exists either way:
+ * auth fires documented filters and honors the pass-through defaults, and
+ * this plugin never references auth classes.
  */
 
 /** Build the pipeline for the current request from kernel state. */
@@ -77,11 +83,18 @@ pk_register_filter('security.headers', static function (array $headers, array $c
     if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('antispam') !== true) {
         return $headers;
     }
-    $captcha = antispam_pipeline($kernel)->captcha();
-    if (!$captcha->enabled() || empty($headers['Content-Security-Policy'])) {
+    $pipeline = antispam_pipeline($kernel);
+    $domains = [];
+    foreach ([$pipeline->captcha(), $pipeline->loginCaptcha()] as $surface) {
+        if ($surface->enabled()) {
+            $domains = array_merge($domains, $surface->cspDomains());
+        }
+    }
+    $domains = array_unique($domains);
+    if ($domains === [] || empty($headers['Content-Security-Policy'])) {
         return $headers;
     }
-    $domains = implode(' ', $captcha->cspDomains());
+    $domains = implode(' ', $domains);
     $headers['Content-Security-Policy'] = preg_replace(
         '/script-src /',
         'script-src ' . $domains . ' ',
@@ -102,4 +115,40 @@ pk_register_filter('assets.styles', static function (array $styles, array $conte
         $styles[] = pk_plugin_asset_path('antispam', 'assets/antispam.css');
     }
     return $styles;
+});
+
+/**
+ * Login widget markup for the auth plugin's humanity-proof requirement.
+ * The auth plugin decides WHEN the proof is required — only it knows the
+ * address's failure count; this plugin owns only the provider markup.
+ * Captcha disabled here means the filter passes its empty default through,
+ * which leaves the login form exactly as if nobody listened.
+ */
+pk_register_filter('auth.login.captcha_widget', static function (string $html, array $context): string {
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('antispam') !== true) {
+        return $html;
+    }
+    return $html . antispam_pipeline($kernel)->loginCaptcha()->widgetHtml();
+});
+
+/**
+ * Login captcha verification. The contract the auth plugin documents: null
+ * means no provider is present and the requirement stays inert, exactly
+ * boolean true passes, anything else fails closed. A deployment with captcha
+ * disabled here is not a provider, so the value passes through untouched —
+ * including a boolean another listener may already have set.
+ */
+pk_register_filter('auth.login.captcha_verify', static function ($verdict, array $context) {
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('antispam') !== true) {
+        return $verdict;
+    }
+    $captcha = antispam_pipeline($kernel)->loginCaptcha();
+    if (!$captcha->enabled()) {
+        return $verdict;
+    }
+    $post = is_array($context['post'] ?? null) ? $context['post'] : [];
+    $ip = is_string($context['ip'] ?? null) ? $context['ip'] : '';
+    return $captcha->verify($post[$captcha->fieldName()] ?? null, $ip);
 });

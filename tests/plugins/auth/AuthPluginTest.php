@@ -1397,6 +1397,225 @@ $isolatedKernel->handle(new Request('GET', '/', [], [], []));
 $isolatedLogin = $isolatedKernel->handle(new Request('GET', '/login', [], [], []));
 ok($isolatedLogin->status() === 404 && !str_contains($isolatedLogin->body(), 'name="username"'), 'auth routes do not leak into a later kernel where the plugin is disabled');
 
+// --- Login captcha: humanity proof required after configurable failures ---
+
+// The verify and widget providers are controllable so one registration can
+// play every contract role: absent provider (null), passing, failing, and
+// broken. Filter registration is process-global, so the mute variables do
+// the switching.
+$captchaVerifyMode = null;
+$captchaVerifyContexts = [];
+pk_register_filter('auth.login.captcha_verify', static function ($verdict, array $context) use (&$captchaVerifyMode, &$captchaVerifyContexts) {
+    $captchaVerifyContexts[] = $context;
+    if ($captchaVerifyMode === null) {
+        return $verdict;
+    }
+    return $captchaVerifyMode;
+});
+pk_register_filter('auth.login.captcha_widget', static function (string $html, array $context): string {
+    return $html . '<div class="test-captcha-widget"></div>';
+});
+
+$captchaAuthConfig = $baseAuthConfig;
+$captchaAuthConfig['login']['captcha_after_failures'] = 2;
+$captchaRoot = makeAuthApp(true, ['auth'], $captchaAuthConfig);
+$captchaKernel = Kernel::boot($captchaRoot);
+$captchaKernel->handle(new Request('GET', '/', [], [], []));
+clearAuthSessionState();
+
+$captchaIp = '198.51.100.90';
+$captchaPage = $captchaKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $captchaIp]));
+ok($captchaPage->status() === 200 && !str_contains($captchaPage->body(), 'test-captcha-widget'), 'login form renders no captcha widget before the failure threshold');
+$captchaCsrf = authCsrf($captchaPage);
+
+// The widget filter is global, yet a kernel without the threshold must never
+// render it: zero disables the requirement entirely.
+$plainPage = $kernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => '198.51.100.99']));
+ok(!str_contains($plainPage->body(), 'test-captcha-widget'), 'unconfigured auth never renders the captcha widget even when a provider listens');
+
+foreach (['stuff-one', 'stuff-two'] as $stuffed) {
+    $stuffedLogin = $captchaKernel->handle(new Request('POST', '/login', [], [
+        'csrf_token' => $captchaCsrf,
+        'username' => $stuffed,
+        'password' => 'wrong',
+    ], ['REMOTE_ADDR' => $captchaIp]));
+    ok($stuffedLogin->status() === 403, 'credential-stuffing failures build the address count');
+}
+
+$captchaPage = $captchaKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $captchaIp]));
+ok(str_contains($captchaPage->body(), 'test-captcha-widget'), 'login form renders the captcha widget once the address reaches the threshold');
+$captchaCsrf = authCsrf($captchaPage);
+
+// Correct credentials cannot pass while the required proof fails. The proof
+// failure message is deliberately distinct — unlike the invisible address
+// policy, the captcha requirement is visible to the user by design.
+$captchaVerifyMode = false;
+$prooflessLogin = $captchaKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $captchaCsrf,
+    'username' => 'admin',
+    'password' => $password,
+], ['REMOTE_ADDR' => $captchaIp]));
+ok($prooflessLogin->status() === 403 && str_contains($prooflessLogin->body(), 'captcha verification failed'), 'correct password cannot pass when the required captcha proof fails');
+$captchaEvent = end($failureEvents) ?: [];
+ok(($captchaEvent['status'] ?? '') === 'captcha'
+    && ($captchaEvent['username'] ?? '') === 'admin'
+    && ($captchaEvent['ip'] ?? '') === $captchaIp,
+    'captcha failure audits with its own status, username, and address');
+$verifyContext = end($captchaVerifyContexts) ?: [];
+ok(is_array($verifyContext['post'] ?? null) && ($verifyContext['ip'] ?? '') === $captchaIp,
+    'the verify filter receives the raw POST and the resolved client address');
+ok(pk_apply_filter('auth.user', null, ['kernel' => $captchaKernel]) === null, 'captcha failure establishes no session');
+
+// The captcha gate runs before extension pre-auth rejection: a humanity
+// proof is the cheaper check and bots must never reach account logic.
+$blockedLogin = $captchaKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $captchaCsrf,
+    'username' => 'blocked',
+    'password' => 'wrong',
+], ['REMOTE_ADDR' => $captchaIp]));
+$captchaEvent = end($failureEvents) ?: [];
+ok(($captchaEvent['status'] ?? '') === 'captcha', 'captcha verification precedes pre-auth extension gates');
+
+// A passing proof lets the correct credentials through.
+$captchaVerifyMode = true;
+$provedLogin = $captchaKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $captchaCsrf,
+    'username' => 'admin',
+    'password' => $password,
+], ['REMOTE_ADDR' => $captchaIp]));
+ok($provedLogin->status() === 303, 'correct credentials pass once the captcha proof verifies');
+clearAuthSessionState();
+
+// No provider means null after every listener, and the requirement stays
+// inert: active only when the providing plugin is present, exactly as the
+// feature is documented. A fresh address keeps the counts unambiguous.
+$captchaVerifyMode = null;
+$inertIp = '198.51.100.91';
+$inertPage = $captchaKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $inertIp]));
+$inertCsrf = authCsrf($inertPage);
+foreach (['stuff-three', 'stuff-four'] as $stuffed) {
+    $captchaKernel->handle(new Request('POST', '/login', [], [
+        'csrf_token' => $inertCsrf,
+        'username' => $stuffed,
+        'password' => 'wrong',
+    ], ['REMOTE_ADDR' => $inertIp]));
+}
+$inertLogin = $captchaKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $inertCsrf,
+    'username' => 'admin',
+    'password' => $password,
+], ['REMOTE_ADDR' => $inertIp]));
+ok($inertLogin->status() === 303, 'without a captcha provider the requirement stays inert and login proceeds');
+clearAuthSessionState();
+
+// A provider returning garbage is a broken security control and fails closed.
+$captchaVerifyMode = 'not-a-boolean';
+$garbageIp = '198.51.100.92';
+$garbagePage = $captchaKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $garbageIp]));
+$garbageCsrf = authCsrf($garbagePage);
+foreach (['stuff-five', 'stuff-six'] as $stuffed) {
+    $captchaKernel->handle(new Request('POST', '/login', [], [
+        'csrf_token' => $garbageCsrf,
+        'username' => $stuffed,
+        'password' => 'wrong',
+    ], ['REMOTE_ADDR' => $garbageIp]));
+}
+$garbageLogin = $captchaKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $garbageCsrf,
+    'username' => 'admin',
+    'password' => $password,
+], ['REMOTE_ADDR' => $garbageIp]));
+ok($garbageLogin->status() === 403 && pk_apply_filter('auth.user', null, ['kernel' => $captchaKernel]) === null,
+    'a malformed captcha verdict fails closed');
+$captchaVerifyMode = null;
+
+// The counting must reach past the threshold even when the address throttle
+// budget itself is zeroed: counting is infrastructure, limiting is the budget.
+$zeroBudgetConfig = $captchaAuthConfig;
+$zeroBudgetConfig['login']['throttle_attempts'] = 0;
+$zeroBudgetConfig['login']['throttle_ip_attempts'] = 0;
+$zeroBudgetConfig['login']['throttle_global_attempts'] = 0;
+$zeroBudgetRoot = makeAuthApp(true, ['auth'], $zeroBudgetConfig);
+$zeroBudgetKernel = Kernel::boot($zeroBudgetRoot);
+$zeroBudgetKernel->handle(new Request('GET', '/', [], [], []));
+$zeroIp = '198.51.100.93';
+$zeroPage = $zeroBudgetKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $zeroIp]));
+$zeroCsrf = authCsrf($zeroPage);
+foreach (['stuff-seven', 'stuff-eight'] as $stuffed) {
+    $zeroBudgetKernel->handle(new Request('POST', '/login', [], [
+        'csrf_token' => $zeroCsrf,
+        'username' => $stuffed,
+        'password' => 'wrong',
+    ], ['REMOTE_ADDR' => $zeroIp]));
+}
+$zeroRender = $zeroBudgetKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $zeroIp]));
+ok(str_contains($zeroRender->body(), 'test-captcha-widget'), 'captcha counting survives fully zeroed throttle budgets');
+$zeroCsrf = authCsrf($zeroRender);
+$captchaVerifyMode = false;
+$zeroLogin = $zeroBudgetKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $zeroCsrf,
+    'username' => 'admin',
+    'password' => $password,
+], ['REMOTE_ADDR' => $zeroIp]));
+ok($zeroLogin->status() === 403 && str_contains($zeroLogin->body(), 'captcha verification failed'), 'the captcha gate engages with fully zeroed throttle budgets');
+$captchaVerifyMode = null;
+clearAuthSessionState();
+
+// --- End to end: the antispam challenge provider through the login flow ----
+
+// The whole point of the hook contract: two plugins that know nothing of
+// each other's classes produce a working no-JavaScript login captcha. The
+// controllable verify filter registered above must step aside for the real
+// provider to answer, so it stays in null passthrough here.
+$e2eConfig = $baseAuthConfig;
+$e2eConfig['login']['captcha_after_failures'] = 2;
+$e2eRoot = makeAuthApp(true, ['auth', 'antispam'], $e2eConfig);
+symlink(dirname(__DIR__, 3) . '/plugins/antispam', $e2eRoot . '/plugins/antispam');
+file_put_contents($e2eRoot . '/config/plugins/antispam.conf.php', "<?php\nreturn ['login_captcha' => ['provider' => 'challenge']];\n");
+$e2eKernel = Kernel::boot($e2eRoot);
+$e2eKernel->handle(new Request('GET', '/', [], [], []));
+clearAuthSessionState();
+
+$e2eIp = '198.51.100.95';
+$e2ePage = $e2eKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $e2eIp]));
+ok(!str_contains($e2ePage->body(), 'pk-challenge-response'), 'end-to-end: no challenge input before the failure threshold');
+$e2eCsrf = authCsrf($e2ePage);
+foreach (['e2e-one', 'e2e-two'] as $stuffed) {
+    $e2eKernel->handle(new Request('POST', '/login', [], [
+        'csrf_token' => $e2eCsrf,
+        'username' => $stuffed,
+        'password' => 'wrong',
+    ], ['REMOTE_ADDR' => $e2eIp]));
+}
+$e2ePage = $e2eKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $e2eIp]));
+ok(str_contains($e2ePage->body(), 'pk-challenge-response') && !str_contains($e2ePage->body(), '<script src="https://challenges.cloudflare.com'),
+    'end-to-end: the challenge widget renders through the real provider chain');
+$e2eCsrf = authCsrf($e2ePage);
+
+// Correct credentials without the challenge answer fail; the audit status
+// is the captcha one.
+$e2eDenied = $e2eKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $e2eCsrf,
+    'username' => 'admin',
+    'password' => $password,
+], ['REMOTE_ADDR' => $e2eIp]));
+ok($e2eDenied->status() === 403 && str_contains($e2eDenied->body(), 'captcha verification failed'), 'end-to-end: correct password fails without the challenge answer');
+$e2eEvent = end($failureEvents) ?: [];
+ok(($e2eEvent['status'] ?? '') === 'captcha', 'end-to-end: the failure audits with the captcha status');
+
+// Solving the challenge passes the login. The test reads the minted answer
+// from the session state exactly as the rendered image would show it.
+$e2eAnswer = (string)($_SESSION['pagekitchen_antispam_challenge_login']['answer'] ?? '');
+ok($e2eAnswer !== '', 'end-to-end: the render minted a session challenge');
+$e2eSolved = $e2eKernel->handle(new Request('POST', '/login', [], [
+    'csrf_token' => $e2eCsrf,
+    'username' => 'admin',
+    'password' => $password,
+    'pk-challenge-response' => $e2eAnswer,
+], ['REMOTE_ADDR' => $e2eIp]));
+ok($e2eSolved->status() === 303, 'end-to-end: correct credentials pass with the solved challenge');
+clearAuthSessionState();
+
 // A malformed authorization filter result is a fail-closed decision, never a
 // pass-through. This runs last because hook registration is process-global.
 pk_register_filter('auth.access', static fn(): string => 'broken');

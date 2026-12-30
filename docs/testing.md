@@ -114,9 +114,9 @@ to simulate web-server state. Keep that simulation explicit in the test.
 
 | File                            | Verifies                                                        |
 |---------------------------------|-----------------------------------------------------------------|
-| `AntispamPluginTest`            | tokens, throttle, scorer, quarantine, captcha, dependencies     |
+| `AntispamPluginTest`            | tokens, throttle, scorer, quarantine, captcha, login adapters   |
 | `AssetServingTest`              | routed assets, traversal and source protection                  |
-| `AuthPluginTest`                | login, throttling, access, remember-me, step-up, address policy |
+| `AuthPluginTest`                | login, throttling, remember-me, step-up, ip policy, captcha     |
 | `BreadcrumbsTest`               | trail building, slug fallback, plugin shadowing, stylesheets    |
 | `ClientConnectionTest`          | trusted-proxy resolution, forwarded-proto trust, kernel wiring  |
 | `ConfigConsistencyTest`         | example/defaults key parity, secure capability defaults         |

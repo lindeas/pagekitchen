@@ -94,5 +94,15 @@ return [
         // Private runtime state. The path must stay below data/ and must not
         // resolve into public_html through a symlink.
         'throttle_file' => 'data/auth/login-attempts.json',
+        // Optional humanity proof: after this many recent failures from one
+        // address the login form renders a captcha widget and verification
+        // must pass before credentials are even checked. Default: 0 — the
+        // requirement is disabled, because captcha trades the no-JavaScript
+        // baseline and loads third-party scripts. The proof stays inert
+        // unless a providing plugin answers the documented captcha hooks —
+        // the antispam plugin does when its own captcha keys are configured.
+        // Counting shares the per-address failure history above, so the
+        // threshold keeps working even with every throttle budget zeroed.
+        'captcha_after_failures' => 0,
     ],
 ];

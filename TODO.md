@@ -55,7 +55,7 @@
 46. 🔴 **Implement account lifecycle in the account plugin** — self-service deactivation, reactivation confirmation and cooldowns, and deletion workflows with hooks for product-owned data cleanup. Require the users provider and skip cleanly without it.
 47. ✅ **Add step-up confirmation for credential changes** — define a neutral throttled recent-proof contract that accepts password, two-factor, or passkey verification before sensitive credential and account changes. Credential plugins consume it instead of improvising separate confirmation rules.
 48. ✅ **Add optional login IP allow and deny lists** — let owners allow or deny exact addresses and CIDR ranges at login through plugin configuration with safe empty defaults. Denials cost no credential work and are audited through the login failure hook.
-49. 🔴 **Add optional login captcha** — reuse the captcha verification infrastructure through documented hooks so a humanity proof can be required at login after a configurable failure count. Off by default and active only when the providing plugin is present.
+49. ✅ **Add optional login captcha** — reuse the captcha verification infrastructure through documented hooks so a humanity proof can be required at login after a configurable failure count. Off by default and active only when the providing plugin is present.
 3. ✅ **Implement contact email delivery and CSRF protection** — move the contact flow into an optional plugin, validate input, protect POSTs, and deliver through configurable mail transports.
 13. ✅ **Implement routed plugin/theme asset serving** — expose extension assets from source folders through validated routes without copying files into `public_html`.
 14. ✅ **Implement first-class theme extension points** — add plugin-view overrides, extension asset filters, and navigation/site metadata filters.
@@ -76,4 +76,4 @@
 ---
 
 Total 49
-Done: 24 + 4 to verify · Pending: 21
+Done: 25 + 4 to verify · Pending: 20

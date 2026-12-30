@@ -139,6 +139,20 @@ final class AuthController
             }
         }
 
+        // The captcha widget is not an always-on extension slot: the decision
+        // to demand the proof belongs to this plugin because only the login
+        // throttle knows the address's recent failure count. The providing
+        // plugin owns only the markup; with none listening, the filter passes
+        // its empty default through and the form renders exactly as before.
+        $captchaWidget = '';
+        if ($user === null && $service->captchaRequiredForRender($this->kernel->clientIp())) {
+            $widget = pk_apply_filter('auth.login.captcha_widget', '', [
+                'kernel' => $this->kernel,
+                'request' => $request,
+            ]);
+            $captchaWidget = is_string($widget) ? $widget : '';
+        }
+
         $content = $this->kernel->view()->renderPlugin('auth', 'login', [
             'user' => $user,
             'notice' => $notice,
@@ -150,6 +164,7 @@ final class AuthController
             'extension_fields' => $slots['fields'],
             'extension_controls' => $slots['controls'],
             'extension_links' => $slots['links'],
+            'captcha_widget' => $captchaWidget,
             'url_for' => fn(string $path = ''): string => $this->kernel->urlFor($path),
         ]);
         $body = $this->kernel->view()->renderPartial('layouts/base', [

@@ -24,6 +24,7 @@ final class LoginThrottle
     private int $maxGlobalAttempts;
     private int $window;
     private int $maxEntries;
+    private int $captchaThreshold;
 
     public function __construct(string $appRoot, array $config, private $clock = null)
     {
@@ -37,6 +38,11 @@ final class LoginThrottle
         // mistyped as zero. One hundred buckets is enough for a small site and
         // still tiny on disk because every key is a fixed-length hash.
         $this->maxEntries = max(100, is_numeric($login['throttle_max_entries'] ?? null) ? (int)$login['throttle_max_entries'] : 1000);
+        // The captcha-after-failures policy reads the same per-address failure
+        // count, so counting must run even when the operator zeroed the ip
+        // budget itself. Zero still means no limiting, exactly as documented;
+        // counting is infrastructure, not judgment.
+        $this->captchaThreshold = max(0, is_numeric($login['captcha_after_failures'] ?? null) ? (int)$login['captcha_after_failures'] : 0);
     }
 
     /**
@@ -48,7 +54,10 @@ final class LoginThrottle
      */
     public function checkAndRecord(string $username, string $ip): array
     {
-        if ($this->maxAttempts === 0 && $this->maxIpAttempts === 0 && $this->maxGlobalAttempts === 0) {
+        // The captcha threshold is a counting consumer even when every
+        // limiting budget is zero, so it must defeat the fully-disabled
+        // shortcut or the requirement could never engage.
+        if ($this->maxAttempts === 0 && $this->maxIpAttempts === 0 && $this->maxGlobalAttempts === 0 && $this->captchaThreshold === 0) {
             return ['limited' => false, 'retry_after' => 0, 'buckets' => [], 'counts' => ['pair' => 0, 'ip' => 0, 'global' => 0]];
         }
         return $this->mutate(function (array $state) use ($username, $ip): array {
@@ -68,12 +77,16 @@ final class LoginThrottle
                     $retryAfter = max($retryAfter, $this->retryAfter($attempts));
                 }
             }
-            if ($this->maxIpAttempts > 0) {
+            if ($this->maxIpAttempts > 0 || $this->captchaThreshold > 0) {
                 $key = $this->ipKey($ip);
-                $state['ips'][$key] = $this->appendAttempt((array)($state['ips'][$key] ?? []), $now, $this->maxIpAttempts);
+                // The kept history must reach past the captcha threshold too:
+                // appendAttempt bounds depth by the limit it is given, and a
+                // threshold deeper than the budget would otherwise never be
+                // countable.
+                $state['ips'][$key] = $this->appendAttempt((array)($state['ips'][$key] ?? []), $now, max(1, $this->maxIpAttempts, $this->captchaThreshold));
                 $attempts = $state['ips'][$key];
                 $counts['ip'] = count($attempts);
-                if (count($attempts) > $this->maxIpAttempts) {
+                if ($this->maxIpAttempts > 0 && count($attempts) > $this->maxIpAttempts) {
                     $limitedBy[] = 'ip';
                     $retryAfter = max($retryAfter, $this->retryAfter($attempts));
                 }
@@ -116,6 +129,20 @@ final class LoginThrottle
     }
 
     /**
+     * Current per-address failure count in the active window, for policies
+     * that key on it — the login captcha requirement reads this when
+     * rendering the form, before any username exists to pair with.
+     */
+    public function ipFailures(string $ip): int
+    {
+        if (!is_file($this->file)) {
+            return 0;
+        }
+        $state = $this->pruneState($this->readState());
+        return count((array)($state['ips'][$this->ipKey($ip)] ?? []));
+    }
+
+    /**
      * Operational read API for a future admin interface.
      * Keys remain opaque hashes because the store deliberately does not keep
      * raw usernames or IP addresses.
@@ -134,32 +161,51 @@ final class LoginThrottle
     }
 
     /** Serialize one locked read-modify-write cycle for the small JSON store. */
+    /**
+     * Mutations serialize through a lock, but the lock lives in a sibling
+     * `.lock` file whose inode never changes, and the data file itself is
+     * only ever replaced by atomic rename. Lockless readers — the captcha
+     * render decision is one — always see either the old complete document
+     * or the new complete one. In-place truncate-and-write would expose
+     * both a partial-content window and a zero-length window, and a
+     * zero-length read is indistinguishable from a legitimately empty
+     * store: the captcha widget would vanish exactly while a hammering
+     * attacker keeps the store hot.
+     */
     private function mutate(callable $callback): mixed
     {
         $directory = dirname($this->file);
         if (!is_dir($directory) && !mkdir($directory, 0770, true) && !is_dir($directory)) {
             throw new AuthException('Authentication throttle directory is not writable');
         }
-        $handle = fopen($this->file, 'c+');
-        if ($handle === false) {
-            throw new AuthException('Authentication throttle store is not writable');
+        $lock = fopen($this->file . '.lock', 'c');
+        if ($lock === false) {
+            throw new AuthException('Authentication throttle store cannot be locked');
         }
         try {
-            if (!flock($handle, LOCK_EX)) {
+            if (!flock($lock, LOCK_EX)) {
                 throw new AuthException('Authentication throttle store cannot be locked');
             }
-            $contents = stream_get_contents($handle);
+            $contents = is_file($this->file) ? file_get_contents($this->file) : '';
             $state = $this->decodeState(is_string($contents) ? $contents : '');
             [$state, $result] = $callback($state);
-            rewind($handle);
-            ftruncate($handle, 0);
-            fwrite($handle, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
-            fflush($handle);
-            flock($handle, LOCK_UN);
+            $temporary = tempnam($directory, 'throttle-');
+            if ($temporary === false) {
+                throw new AuthException('Authentication throttle store is not writable');
+            }
+            if (file_put_contents($temporary, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n") === false) {
+                @unlink($temporary);
+                throw new AuthException('Authentication throttle store is not writable');
+            }
+            @chmod($temporary, 0660);
+            if (!rename($temporary, $this->file)) {
+                @unlink($temporary);
+                throw new AuthException('Authentication throttle store is not writable');
+            }
+            flock($lock, LOCK_UN);
         } finally {
-            fclose($handle);
+            fclose($lock);
         }
-        @chmod($this->file, 0660);
         return $result;
     }
 

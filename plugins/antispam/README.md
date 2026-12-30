@@ -89,6 +89,7 @@ is fully active with no configuration at all. The keys:
 | `spam_keywords`         | a conservative built-in list   | case-insensitive keyword list             |
 | `spam_score_threshold`  | 4                              | scoring threshold, 0 disables scoring     |
 | `captcha`               | empty                          | `provider`, `site_key`, `secret_key`      |
+| `login_captcha`         | empty                          | same shape, independent login surface     |
 
 Details:
 
@@ -105,6 +106,30 @@ Details:
   third-party JavaScript and trades away the no-JavaScript baseline for the
   form — it is the escape hatch for persistent targeted spam, off by default.
   Verification fails closed: an unreachable provider means no delivery.
+  A fourth provider, `challenge`, is self-hosted: a distorted character
+  image rendered locally and inlined as a data URI — an arithmetic question
+  on hosts without the GD extension — so it needs no keys, no JavaScript,
+  no third-party traffic, and no CSP widening. It is honestly the lighter
+  proof: distorted text stops generic botnets and the attempt budgets bound
+  brute force, but a targeted attacker with modern OCR adapts, and visual
+  challenges are inherently inaccessible to blind visitors. Its state lives
+  in the feature session: one active challenge per session and surface,
+  minted once and reused across re-renders and tabs until it is solved or
+  expires, so a refresh never invalidates the image the visitor is reading.
+  The surfaces are independent because success consumes — solving the login
+  challenge must not kill the image a contact tab is still showing. Failure
+  keeps the challenge, because mistyping is human and the budgets bound
+  guessing either way.
+  The auth plugin's optional login humanity proof is served from the
+  independent `login_captcha` configuration section — same shape, separate
+  switch. Surfaces are separate on purpose: an operator can protect forms,
+  login, or both, with different providers when that serves them. When the
+  auth plugin requires the proof, this plugin renders the widget and
+  verifies the answer through the documented `auth.login.captcha_widget`
+  and `auth.login.captcha_verify` filters. No coupling exists in either
+  direction — auth decides when the proof is required, this plugin only
+  provides it, and with the login section unconfigured the filters pass
+  their values through untouched.
 - The fill-time floor measures the session's first contact with the form, not
   each nonce, so legitimate retries after a validation error are never
   punished. Bots that keep one session per message are still stopped cold;

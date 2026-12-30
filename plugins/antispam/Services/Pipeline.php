@@ -54,12 +54,7 @@ final class Pipeline
         $html .= '<div class="pk-as-hp" aria-hidden="true">'
             . '<label>Website <input type="text" name="' . self::HONEYPOT_FIELD . '" value="" tabindex="-1" autocomplete="off"></label>'
             . '</div>';
-        $captcha = $this->captcha();
-        if ($captcha->enabled()) {
-            $html .= '<script src="' . htmlspecialchars($captcha->scriptUrl(), ENT_QUOTES, 'UTF-8') . '" async defer></script>';
-            $html .= '<div class="' . htmlspecialchars($captcha->widgetClass(), ENT_QUOTES, 'UTF-8')
-                . '" data-sitekey="' . htmlspecialchars($captcha->siteKey(), ENT_QUOTES, 'UTF-8') . '"></div>';
-        }
+        $html .= $this->captcha()->widgetHtml();
         return $html;
     }
 
@@ -148,9 +143,24 @@ final class Pipeline
         ];
     }
 
+    /** Captcha answering for protected forms — the `captcha` section. */
     public function captcha(): Captcha
     {
-        return new Captcha($this->config);
+        // The session matters only to the self-hosted challenge provider;
+        // the third-party providers verify against their own endpoints.
+        return new Captcha(is_array($this->config['captcha'] ?? null) ? $this->config['captcha'] : [], null, $this->session, 'form');
+    }
+
+    /**
+     * Captcha answering for the login hooks — the independent
+     * `login_captcha` section. Surfaces configure separately on purpose:
+     * an operator can protect forms, login, or both, with different
+     * providers when that serves them — a third-party wall on the public
+     * form and the self-hosted no-JavaScript challenge on login, say.
+     */
+    public function loginCaptcha(): Captcha
+    {
+        return new Captcha(is_array($this->config['login_captcha'] ?? null) ? $this->config['login_captcha'] : [], null, $this->session, 'login');
     }
 
     private function tokens(): Tokens

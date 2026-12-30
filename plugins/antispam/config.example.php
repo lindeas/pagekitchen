@@ -44,7 +44,29 @@ return [
     // Inactive unless provider and both keys are set. Enabling it loads
     // third-party JavaScript, so the form then requires JavaScript.
     // Providers: turnstile, hcaptcha, recaptcha.
+    //
+    // The fourth provider, 'challenge', is self-hosted: a distorted
+    // character image rendered locally (or an arithmetic question when the
+    // GD extension is missing), so it needs no keys, no JavaScript, and no
+    // third-party traffic. It is the lighter proof — a speed bump against
+    // generic botnets, not a wall against targeted attackers with modern
+    // OCR — and visual challenges are inherently inaccessible to blind
+    // visitors. Choose a third-party provider when abuse is targeted and
+    // persistent.
     'captcha' => [
+        'provider' => '',
+        'site_key' => '',
+        'secret_key' => '',
+    ],
+
+    // The login surface configures independently on purpose: an operator
+    // can protect forms, login, or both — with different providers when
+    // that serves them, say a third-party wall on the public form and the
+    // self-hosted no-JavaScript challenge on login. Same shape as above;
+    // empty means the login captcha hooks go unanswered. The auth plugin
+    // still decides WHEN login requires the proof — this section only
+    // decides WHETHER this plugin provides it.
+    'login_captcha' => [
         'provider' => '',
         'site_key' => '',
         'secret_key' => '',

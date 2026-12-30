@@ -210,6 +210,32 @@ final class AuthService
             return $result;
         }
 
+        // The captcha requirement keys on the address, never the pair: the
+        // form must render the widget before any username exists, so pair
+        // counting could never draw it. Verification runs before everything
+        // else — a missing or failing humanity proof must not leak whether
+        // the credentials were any good, and must not burn verification time.
+        // The contract with the providing plugin: null means nobody is
+        // providing captcha and the requirement stays inert, exactly boolean
+        // true passes, and anything else fails closed — a broken provider is
+        // a broken security control, never a bypass.
+        if ($this->captchaRequired((int)$state['counts']['ip'])) {
+            $proof = is_array($hookContext['raw_post'] ?? null) ? $hookContext['raw_post'] : [];
+            $verdict = pk_apply_filter('auth.login.captcha_verify', null, [
+                'kernel' => $this->kernel,
+                'post' => $proof,
+                'ip' => $ip,
+            ]);
+            if ($verdict !== null && $verdict !== true) {
+                $result = [
+                    'status' => 'captcha',
+                    'message' => 'The captcha verification failed. Please try again.',
+                ];
+                $this->dispatchFailure($result, $username, $ip, $rememberMe, $state);
+                return $result;
+            }
+        }
+
         // Extensions can reject a login before password verification — an
         // additional sign-in field failing its own check is the proven use
         // case. The raw POST is offered
@@ -606,6 +632,38 @@ final class AuthService
             return true;
         }
         return $allow !== [] && !\PageKitchen\Core\ClientConnection::ipInList($ip, $allow);
+    }
+
+    /**
+     * Whether the captcha humanity proof is required at this failure count.
+     * The threshold counts recent failures from the address; the attempt
+     * count passed in already includes the current attempt, so the comparison
+     * is strict. Zero disables the requirement entirely — no provider, no
+     * widget, no verification — because captcha trades accessibility and
+     * third-party scripts and must never be a surprise default.
+     */
+    private function captchaRequired(int $ipAttempts): bool
+    {
+        $threshold = $this->captchaThreshold();
+        return $threshold > 0 && $ipAttempts > $threshold;
+    }
+
+    /**
+     * Whether the login form should offer the captcha widget to this address.
+     * Render-time counting excludes any current attempt, so the boundary is
+     * the inclusive mirror of the strict verification comparison.
+     */
+    public function captchaRequiredForRender(string $ip): bool
+    {
+        $threshold = $this->captchaThreshold();
+        return $threshold > 0 && $this->throttle()->ipFailures($ip) >= $threshold;
+    }
+
+    /** The configured captcha threshold: failures from one address before the proof is required. */
+    private function captchaThreshold(): int
+    {
+        $login = is_array($this->config['login'] ?? null) ? $this->config['login'] : [];
+        return max(0, is_numeric($login['captcha_after_failures'] ?? null) ? (int)$login['captcha_after_failures'] : 0);
     }
 
     /** Normalize one address-list config value: arrays pass through, a scalar becomes one entry. */
