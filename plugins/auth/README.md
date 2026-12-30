@@ -238,6 +238,9 @@ editing the neutral plugin.
 | `auth.account.find_id`     | filter | look up an account by stable id          |
 | `auth.remember.store`      | filter | replace remember-me token storage        |
 | `auth.remember.theft`      | action | observe cloned-cookie chain revocation   |
+| `auth.step_up.verify`      | filter | verify a non-password step-up proof      |
+| `auth.step_up.success`     | action | observe a completed step-up proof        |
+| `auth.step_up.failure`     | action | observe a failed or throttled step-up    |
 
 `auth.login.pre_auth` receives and returns `['errors' => []]`; the first
 error is shown and the password is not checked. Rejecting a sign-in
@@ -360,6 +363,63 @@ deleting anything, because a storage hiccup must never become mass token
 loss. Successful resumption fires `auth.login.success` with the source
 `remember`, so audit consumers can tell it apart from fresh credential
 proofs.
+
+## Step-up confirmation for sensitive operations
+
+Credential and account changes — password or email changes, two-factor
+management, lifecycle operations — must demand fresh proof of identity
+rather than trusting the session alone, because a hijacked or unattended
+session must not be enough to redefine the credentials it runs under. The
+auth plugin owns one neutral contract so every consumer shares the same
+rules instead of improvising its own:
+
+```php
+$auth = AuthService::forKernel($kernel);
+
+// Verify fresh proof. Password is the built-in method; other methods
+// verify through the auth.step_up.verify filter.
+$result = $auth->confirmStepUp('password', ['password' => $plain], $kernel->clientIp());
+// ['verified' => bool, 'status' => 'verified'|'failed'|'throttled'|'unavailable', 'retry_after' => int]
+
+// Or trust a recent proof when the operation tolerates it.
+$stamp = $auth->recentStepUp(600);                  // any method, at most ten minutes old
+$stamp = $auth->recentStepUp(600, ['password']);    // restricted to methods the consumer trusts
+```
+
+The rules consumers rely on:
+
+- Verification always uses the account's *current* credential state, never
+  the session's issuance-time copy — a password changed since the session
+  began is the password that counts.
+- Every attempt, whatever the method, costs the same username+IP budget as
+  login guessing, because an unthrottled confirmation endpoint is a
+  verification oracle for exactly the same credentials. A throttled attempt
+  verifies nothing — not even the correct password. Any successful
+  deliberate proof clears the budget again: it is the frequency class of a
+  password login — rare and user-initiated — unlike automatic remember-me
+  resumptions, which never clear anything. The pair key scopes to the
+  session's own account, so nobody else can exploit the clearing.
+- Success stamps the session with method and time; a failed proof never
+  overwrites a surviving earlier stamp. The stamp rides the session payload
+  and dies with it — there is no separate elevation state to revoke.
+- `auth.step_up.verify` receives `false` plus context (`kernel`, `account`,
+  `method`, `proof`, `ip`) and returns exactly boolean `true` when the
+  proof verifies. Anything else fails closed, because a malformed verifier
+  is a broken security control. Method names belong to the implementing
+  plugin (`totp`, `webauthn`, and similar).
+- The proof array carries secrets. It travels only to the verifying filter
+  itself, is never logged, and never appears in the audit events: the
+  success and failure hooks carry only method, username, status, address,
+  and time.
+- Transport protection belongs to the consumer: sensitive forms must carry
+  CSRF tokens exactly like the login form does. Step-up without a valid
+  authenticated session is `unavailable` — an expired or revoked session
+  carries no authority to elevate, however present its data still is.
+
+Consumers should check `recentStepUp` first when their operation tolerates
+recency and only render a proof prompt when it returns null — that way a
+user who just proved identity for one change is not interrogated again for
+the next.
 
 ## Login form rendering slots
 

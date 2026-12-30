@@ -42,6 +42,12 @@ use PageKitchen\Plugins\Auth\Services\RedirectTarget;
  *       by RememberTokens, not registered here. auth.remember.theft is the
  *       action event fired when cloned-cookie detection revokes a chain. The
  *       README documents the chain model and the store contract.
+ *
+ *   auth.step_up.verify — filter: verify a non-password proof of fresh
+ *       identity for sensitive operations. Consumed by the step-up contract
+ *       in AuthService, not registered here; auth.step_up.success and
+ *       auth.step_up.failure are the matching audit events. The README
+ *       documents the recent-proof contract consumers share.
  */
 
 // A reachable login flow needs a visible entry point by default. An empty

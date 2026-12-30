@@ -53,7 +53,7 @@
 44. 🔴 **Implement profile and security management in the account plugin** — authenticated profile editing, password change with proof of the current password and revocation of other sessions, email-change verification, security overview for remember-token sessions, and extension slots where the auth-methods plugin renders two-factor and passkey management. Require the users provider and skip cleanly without it.
 45. 🔴 **Add user administration to the users plugin** — administrator account listing, invitations with expiring setup links, activation and role management, and revocation. Surface through the admin extension contract and skip cleanly when its dependencies are unavailable.
 46. 🔴 **Implement account lifecycle in the account plugin** — self-service deactivation, reactivation confirmation and cooldowns, and deletion workflows with hooks for product-owned data cleanup. Require the users provider and skip cleanly without it.
-47. 🔴 **Add step-up confirmation for credential changes** — define a neutral throttled recent-proof contract that accepts password, two-factor, or passkey verification before sensitive credential and account changes. Credential plugins consume it instead of improvising separate confirmation rules.
+47. ✅ **Add step-up confirmation for credential changes** — define a neutral throttled recent-proof contract that accepts password, two-factor, or passkey verification before sensitive credential and account changes. Credential plugins consume it instead of improvising separate confirmation rules.
 48. 🔴 **Add optional login IP allow and deny lists** — let owners allow or deny exact addresses and CIDR ranges at login through plugin configuration with safe empty defaults. Denials cost no credential work and are audited through the login failure hook.
 49. 🔴 **Add optional login captcha** — reuse the captcha verification infrastructure through documented hooks so a humanity proof can be required at login after a configurable failure count. Off by default and active only when the providing plugin is present.
 3. ✅ **Implement contact email delivery and CSRF protection** — move the contact flow into an optional plugin, validate input, protect POSTs, and deliver through configurable mail transports.
@@ -76,4 +76,4 @@
 ---
 
 Total 49
-Done: 22 + 4 to verify · Pending: 23
+Done: 23 + 4 to verify · Pending: 22

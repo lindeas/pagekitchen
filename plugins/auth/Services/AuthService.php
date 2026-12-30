@@ -323,6 +323,130 @@ final class AuthService
         return $payload['user'];
     }
 
+    /**
+     * Confirm fresh proof of identity for a sensitive operation.
+     *
+     * Step-up is the neutral contract credential and account plugins consume
+     * before password changes, email changes, two-factor management, or
+     * lifecycle operations instead of improvising their own rules. Password
+     * verification is the built-in method; other methods (a future TOTP or
+     * passkey proof) verify through the documented `auth.step_up.verify`
+     * filter. Every attempt — whatever the method — costs the same
+     * username+IP budget login guessing costs, because an unthrottled
+     * confirmation endpoint would be a verification oracle for exactly the
+     * same credentials. Any successful deliberate proof clears that budget
+     * again — it is the frequency class of a password login, unlike
+     * automatic remember-me resumptions, which never clear anything.
+     *
+     * The proof array carries secrets: it travels only to the verifying
+     * filter itself and never into the audit events. Success stamps the
+     * session with method and time, and consumers
+     * then decide how recent a proof they require through recentStepUp().
+     */
+    public function confirmStepUp(string $method, array $proof, string $ip): array
+    {
+        $method = trim($method);
+        // The full identity path, not a raw payload read: an expired or
+        // revoked session carries no authority to elevate, however present
+        // its data still is. A valid remember-me chain may resume the
+        // session here first — that is exactly the resumption the contract
+        // exists to interrogate.
+        if ($this->currentUser() === null || $method === '') {
+            return ['verified' => false, 'status' => 'unavailable', 'retry_after' => 0];
+        }
+        $payload = $this->sessions->authPayload();
+        if ($payload === null) {
+            return ['verified' => false, 'status' => 'unavailable', 'retry_after' => 0];
+        }
+        $username = (string)($payload['user']['username'] ?? '');
+        $state = $this->throttle()->checkAndRecord($username, $ip);
+        if ($state['limited']) {
+            $result = ['verified' => false, 'status' => 'throttled', 'retry_after' => (int)$state['retry_after']];
+            $this->dispatchStepUp($result, $method, $username, $ip);
+            return $result;
+        }
+
+        $verified = false;
+        if ($method === 'password') {
+            // Verification always uses the account's current hash: a password
+            // changed since this session began is the credential that counts.
+            $account = $this->findAccountById((string)($payload['user']['id'] ?? ''));
+            $hash = $account !== null && $account['active'] && $account['password_hash'] !== ''
+                ? (string)$account['password_hash']
+                : self::DUMMY_PASSWORD_HASH;
+            $verified = $account !== null
+                && $account['active']
+                && password_verify((string)($proof['password'] ?? ''), $hash);
+        } else {
+            $provided = pk_apply_filter('auth.step_up.verify', false, [
+                'kernel' => $this->kernel,
+                'account' => is_array($payload['user'] ?? null) ? $payload['user'] : [],
+                'method' => $method,
+                'proof' => $proof,
+                'ip' => $ip,
+            ]);
+            // A malformed verifier return is a broken security control; only
+            // an exact boolean true may ever verify.
+            $verified = $provided === true;
+        }
+
+        if (!$verified) {
+            $result = ['verified' => false, 'status' => 'failed', 'retry_after' => 0];
+            $this->dispatchStepUp($result, $method, $username, $ip);
+            return $result;
+        }
+        // Any successful step-up clears the pair budget: the budget measures
+        // an ongoing guessing episode, and a deliberate fresh proof of
+        // identity ends it. This is the frequency class of a password login
+        // — rare and user-initiated — unlike automatic remember-me
+        // resumptions, which must never clear anything. The pair key scopes
+        // to the session's own account, so nobody else can exploit the
+        // clearing, and without it a legitimate user would throttle
+        // themselves out after a few successful sensitive operations in one
+        // sitting.
+        $this->throttle()->recordSuccess($username, $ip);
+        $payload['step_up'] = ['method' => $method, 'at' => time()];
+        $this->sessions->writeAuthPayload($payload);
+        $result = ['verified' => true, 'status' => 'verified', 'retry_after' => 0];
+        $this->dispatchStepUp($result, $method, $username, $ip);
+        return $result;
+    }
+
+    /**
+     * The session's fresh step-up stamp, or null when none applies.
+     * Consumers pass the maximum age their operation tolerates and may
+     * restrict acceptable methods — a passkey-only account management flow
+     * is free to demand exactly the methods it trusts.
+     */
+    public function recentStepUp(int $maxAge, array $methods = []): ?array
+    {
+        $payload = $this->sessions->authPayload();
+        $stamp = is_array($payload) && is_array($payload['step_up'] ?? null) ? $payload['step_up'] : null;
+        if ($stamp === null
+            || !is_string($stamp['method'] ?? null)
+            || !is_numeric($stamp['at'] ?? null)
+            || time() - (int)$stamp['at'] > max(0, $maxAge)) {
+            return null;
+        }
+        if ($methods !== [] && !in_array((string)$stamp['method'], $methods, true)) {
+            return null;
+        }
+        return ['method' => (string)$stamp['method'], 'at' => (int)$stamp['at']];
+    }
+
+    /** Observe step-up outcomes with a payload that can never carry the proof secrets. */
+    private function dispatchStepUp(array $result, string $method, string $username, string $ip): void
+    {
+        pk_do_hook($result['verified'] ? 'auth.step_up.success' : 'auth.step_up.failure', [
+            'kernel' => $this->kernel,
+            'method' => $method,
+            'username' => $username,
+            'status' => (string)$result['status'],
+            'ip' => $ip,
+            'time' => time(),
+        ]);
+    }
+
     /** End only the authenticated identity, preserving unrelated feature session state. */
     public function logout(): void
     {

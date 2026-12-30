@@ -763,6 +763,157 @@ $storeProbe->deleteForAccount('rem-id');
 ok($storeProbe->find($probeSelector) === null, 'account-wide revocation removes every chain');
 clearAuthSessionState();
 
+// --- Step-up confirmation contract ------------------------------------------
+// The neutral recent-proof contract: password natively, extension methods
+// through the documented filter, one shared guessing budget with login.
+
+// Password proof verifies, stamps the session, and the stamp reads back
+// through the recency API with method discrimination.
+$stepRoot = makeAuthApp(true, ['auth'], $remConfig);
+$stepKernel = Kernel::boot($stepRoot);
+remLogin($stepKernel, false, '203.0.113.120');
+$stepEvents = [];
+pk_register_hook('auth.step_up.success', static function (array $context) use (&$stepEvents): void {
+    $stepEvents[] = ['kind' => 'success', 'context' => $context];
+});
+pk_register_hook('auth.step_up.failure', static function (array $context) use (&$stepEvents): void {
+    $stepEvents[] = ['kind' => 'failure', 'context' => $context];
+});
+$stepService = AuthService::forKernel($stepKernel);
+$confirmed = $stepService->confirmStepUp('password', ['password' => $password], '203.0.113.120');
+ok($confirmed['verified'] === true && $confirmed['status'] === 'verified', 'correct password proof verifies for step-up');
+$stamp = $stepService->recentStepUp(600);
+ok(is_array($stamp) && $stamp['method'] === 'password', 'verified step-up stamps the session with method and time');
+ok($stepService->recentStepUp(600, ['totp']) === null, 'method-restricted recency refuses other methods');
+ok($stepService->recentStepUp(600, ['password', 'totp']) !== null, 'method-restricted recency accepts a listed method');
+ok(is_array($stepEvents[0] ?? null) && $stepEvents[0]['kind'] === 'success'
+    && ($stepEvents[0]['context']['method'] ?? '') === 'password'
+    && !str_contains((string)json_encode($stepEvents[0]['context']), $password),
+    'step-up success hook fires without ever carrying the proof secret');
+
+// A wrong password fails, fires the failure hook safely, and leaves no stamp
+// beyond the earlier one — it never overwrites a newer proof.
+$before = count($stepEvents);
+$wrong = $stepService->confirmStepUp('password', ['password' => 'not the password'], '203.0.113.121');
+ok($wrong['verified'] === false && $wrong['status'] === 'failed', 'wrong password proof fails');
+ok(count($stepEvents) === $before + 1 && $stepEvents[$before]['kind'] === 'failure'
+    && !str_contains((string)json_encode($stepEvents[$before]['context']), 'not the password'),
+    'step-up failure hook fires without the proof secret');
+ok(($stepService->recentStepUp(600)['method'] ?? '') === 'password', 'a failed proof never overwrites the surviving earlier stamp');
+
+// Every attempt costs the same username+IP budget login guessing costs: the
+// fixture caps pairs at two failures, so the third consecutive failure of
+// this pair is throttled — and even the correct password then refuses
+// without verifying, because a throttled endpoint must not be an oracle.
+$stepService->confirmStepUp('password', ['password' => 'wrong one'], '203.0.113.122');
+$stepService->confirmStepUp('password', ['password' => 'wrong two'], '203.0.113.122');
+$thirdWrong = $stepService->confirmStepUp('password', ['password' => 'wrong three'], '203.0.113.122');
+ok($thirdWrong['verified'] === false && $thirdWrong['status'] === 'throttled' && $thirdWrong['retry_after'] > 0, 'repeated step-up failures throttle like login failures');
+$oracleProbe = $stepService->confirmStepUp('password', ['password' => $password], '203.0.113.122');
+ok($oracleProbe['verified'] === false && $oracleProbe['status'] === 'throttled', 'a throttled step-up endpoint verifies nothing, not even the correct password');
+
+// Freshly proven password proof clears the pair budget — the same rule the
+// login path follows — demonstrated on a fresh pair: one failure, one
+// success, then two more failures stay inside the budget instead of hitting
+// it one attempt earlier.
+$clearRoot = makeAuthApp(true, ['auth'], $remConfig);
+$clearKernel = Kernel::boot($clearRoot);
+remLogin($clearKernel, false, '203.0.113.123');
+$clearService = AuthService::forKernel($clearKernel);
+$clearService->confirmStepUp('password', ['password' => 'wrong'], '203.0.113.123');
+$clearService->confirmStepUp('password', ['password' => $password], '203.0.113.123');
+$clearService->confirmStepUp('password', ['password' => 'wrong'], '203.0.113.123');
+$clearProbe = $clearService->confirmStepUp('password', ['password' => 'wrong'], '203.0.113.123');
+// The fixture pair budget is two: without the clearing this probe is the
+// third failure overall and throttles, with it only the second since the
+// proof — the discriminating distance between the two outcomes.
+ok($clearProbe['status'] === 'failed', 'freshly proven password proof clears the pair budget');
+
+// Extension methods verify through the documented filter: exact boolean true
+// verifies, anything else fails closed, and the method lands in the stamp.
+pk_register_filter('auth.step_up.verify', static function (mixed $value, array $context): mixed {
+    if (($context['method'] ?? '') === 'totp' && is_array($context['proof'] ?? null)) {
+        return ($context['proof']['code'] ?? '') === '123456';
+    }
+    return $value;
+});
+$extKernel = Kernel::boot($stepRoot);
+remLogin($extKernel, false, '203.0.113.125');
+$extService = AuthService::forKernel($extKernel);
+$totp = $extService->confirmStepUp('totp', ['code' => '123456'], '203.0.113.125');
+ok($totp['verified'] === true, 'extension method verifies through the step-up filter');
+ok(($extService->recentStepUp(600)['method'] ?? '') === 'totp', 'extension method lands in the step-up stamp');
+$totpWrong = $extService->confirmStepUp('totp', ['code' => '000000'], '203.0.113.126');
+ok($totpWrong['verified'] === false && $totpWrong['status'] === 'failed', 'a failing extension proof refuses');
+// A successful extension proof clears the pair budget like any deliberate
+// fresh proof: one failure, one success, one failure, and the next probe is
+// only the second failure since the proof rather than a throttled third.
+$extClear = AuthService::forKernel($extKernel);
+$extClear->confirmStepUp('totp', ['code' => '000000'], '203.0.113.128');
+$extClear->confirmStepUp('totp', ['code' => '123456'], '203.0.113.128');
+$extClear->confirmStepUp('totp', ['code' => '000000'], '203.0.113.128');
+$extProbe = $extClear->confirmStepUp('totp', ['code' => '000000'], '203.0.113.128');
+ok($extProbe['status'] === 'failed', 'a successful extension proof clears the pair budget like password proof');
+$unknownMethod = $extService->confirmStepUp('nonexistent-method', ['whatever' => 'x'], '203.0.113.126');
+ok($unknownMethod['verified'] === false, 'a method nobody implements fails closed');
+pk_register_filter('auth.step_up.verify', static function (mixed $value, array $context): mixed {
+    if (($context['method'] ?? '') === 'broken-method') {
+        return 'yes';
+    }
+    return $value;
+});
+$brokenVerifier = $extService->confirmStepUp('broken-method', ['whatever' => 'x'], '203.0.113.126');
+ok($brokenVerifier['verified'] === false, 'a malformed verifier return fails closed');
+
+// The stamp expires by age: an old proof no longer satisfies recency.
+if (session_status() === PHP_SESSION_ACTIVE && is_array($_SESSION['pagekitchen_auth'] ?? null)) {
+    $_SESSION['pagekitchen_auth']['step_up'] = ['method' => 'password', 'at' => time() - 1000];
+    ok($extService->recentStepUp(600) === null, 'an aged stamp no longer satisfies recency');
+    ok($extService->recentStepUp(1200) !== null, 'a longer tolerance still accepts the same stamp');
+}
+
+// The central use case: a remember-resumed session stepping up. The chain
+// proves continuity, not fresh knowledge — the resume inside the gate must
+// still end in a real password verification.
+$remStepRoot = makeAuthApp(true, ['auth'], $remConfig);
+$remStepKernel = Kernel::boot($remStepRoot);
+remLogin($remStepKernel, true, '203.0.113.130');
+$remStepEmission = end(RememberTokens::forKernel($remStepKernel)->emittedCookies()) ?: [];
+$remStepCookieName = RememberTokens::forKernel($remStepKernel)->cookieName();
+remBrowserRestart();
+$_COOKIE[$remStepCookieName] = (string)$remStepEmission['value'];
+$remStepProbe = Kernel::boot($remStepRoot);
+$remStepProbe->handle(new Request('GET', '/', [], [], ['REMOTE_ADDR' => '203.0.113.130']));
+$remStepService = AuthService::forKernel($remStepProbe);
+ok(pk_apply_filter('auth.user', null, ['kernel' => $remStepProbe]) !== null, 'remembered victim resumes before the step-up probe');
+$remStepWrong = $remStepService->confirmStepUp('password', ['password' => 'wrong'], '203.0.113.130');
+ok($remStepWrong['verified'] === false, 'a remember-resumed session cannot fake fresh proof with a wrong password');
+$remStepRight = $remStepService->confirmStepUp('password', ['password' => $password], '203.0.113.130');
+ok($remStepRight['verified'] === true, 'a remember-resumed session steps up with the correct password');
+ok(($remStepService->recentStepUp(600)['method'] ?? '') === 'password', 'the resumed session carries the step-up stamp');
+clearAuthSessionState();
+
+// An expired session carries no authority to elevate, however present its
+// data still is: ageing the activity past the idle lifetime must close the
+// gate exactly like a missing session.
+$expiredKernel = Kernel::boot($stepRoot);
+remLogin($expiredKernel, false, '203.0.113.129');
+if (session_status() === PHP_SESSION_ACTIVE && is_array($_SESSION['pagekitchen_auth'] ?? null)) {
+    $_SESSION['pagekitchen_auth']['last_activity'] = time() - 8000;
+    $_SESSION['pagekitchen_auth']['last_check'] = time();
+    $expiredProbe = AuthService::forKernel($expiredKernel)->confirmStepUp('password', ['password' => $password], '203.0.113.129');
+    ok($expiredProbe['verified'] === false && $expiredProbe['status'] === 'unavailable', 'an expired session cannot step up however present its data is');
+}
+clearAuthSessionState();
+
+// Without an authenticated session there is nothing to step up.
+clearAuthSessionState();
+$anonymousKernel = Kernel::boot($stepRoot);
+$anonymousKernel->handle(new Request('GET', '/', [], [], []));
+$anonymous = AuthService::forKernel($anonymousKernel)->confirmStepUp('password', ['password' => $password], '203.0.113.127');
+ok($anonymous['verified'] === false && $anonymous['status'] === 'unavailable', 'step-up without a session is unavailable');
+clearAuthSessionState();
+
 // --- Deferred completion and password-change session re-stamping ------------
 
 $invalidApprovalRedirect = false;
