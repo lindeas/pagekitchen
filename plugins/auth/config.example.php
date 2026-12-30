@@ -68,6 +68,17 @@ return [
     ],
 
     'login' => [
+        // Optional address policy for the login flow itself. Both lists take
+        // exact addresses or CIDR ranges and default to empty — no policy at
+        // all. Denied addresses never reach verification or the throttle
+        // store, and the failure hook audits each attempt as 'denied'. The
+        // deny list wins first; a non-empty allow list then bars every
+        // address it does not contain. Entries behind reverse proxies match
+        // the resolved client address, not the proxy.
+        // A single address or range may be written as a plain string instead
+        // of a one-element array; both forms mean the same.
+        // 'ip_deny' => ['203.0.113.10', '198.51.100.0/24'],
+        // 'ip_allow' => ['192.0.2.0/24'],
         // File-backed attempt budgets. Zero disables that individual budget;
         // the defaults are intentionally conservative.
         // username+IP attempts per window:

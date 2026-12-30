@@ -496,6 +496,20 @@ site.
   erase an attacker's accumulated failures from a shared network address.
 - Account revocation is checked periodically. Missing or inactive accounts,
   password changes, and role changes invalidate the session.
+- An optional address policy can bar clients from even attempting a login:
+  `login.ip_deny` and `login.ip_allow` in plugin configuration take exact
+  addresses or CIDR ranges and default to empty — no policy at all. The deny
+  list wins first; a non-empty allow list then bars every address it does
+  not contain. Denials run before everything, so a denied client costs no
+  verification time and never reaches the throttle store. The denial
+  response renders the same credential-failure message, so the policy shape
+  cannot be probed from the body — the timing does differ, deliberately,
+  because costing nothing is the point of the policy, and knowing one is
+  denied does not help an attacker evade it. Every denied attempt is audited
+  through the login failure hook with the status `denied`. Entries match the
+  resolved client address, not the proxy. The policy gates the login
+  transport only: sessions are not address-bound, so a session established
+  before or outside the policy keeps its normal lifetime.
 
 Client addresses resolve through the core trusted-proxy boundary. Behind a
 reverse proxy or CDN the deployment must list the proxy in

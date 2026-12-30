@@ -763,6 +763,89 @@ $storeProbe->deleteForAccount('rem-id');
 ok($storeProbe->find($probeSelector) === null, 'account-wide revocation removes every chain');
 clearAuthSessionState();
 
+// --- Login address policy: allow and deny lists -------------------------------
+// Denials run before any credential work: no throttle storage, no verification,
+// and a response indistinguishable from a credential failure, while the audit
+// hook carries the real status.
+$denyConfig = $baseAuthConfig;
+$denyConfig['users'] = $remConfig['users'];
+$denyConfig['login']['ip_deny'] = ['203.0.113.150', '198.51.100.0/25', '2001:db8:bad::/48'];
+$denyRoot = makeAuthApp(true, ['auth'], $denyConfig);
+$denyKernel = Kernel::boot($denyRoot);
+$denyEvents = [];
+pk_register_hook('auth.login.failure', static function (array $context) use (&$denyEvents): void {
+    $denyEvents[] = $context;
+});
+$denyLogin = static function (Kernel $kernel, string $ip, string $password): Response {
+    $page = $kernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => $ip]));
+    $csrf = authCsrf($page);
+    return $kernel->handle(new Request('POST', '/login', [], [
+        'csrf_token' => $csrf,
+        'username' => 'remuser',
+        'password' => $password,
+    ], ['REMOTE_ADDR' => $ip]));
+};
+
+// Exact match, CIDR range, and IPv6 range all deny — even with the correct
+// password, and even across IPv6 representation forms.
+ok($denyLogin($denyKernel, '203.0.113.150', $password)->status() !== 303, 'exact deny entry bars the correct password');
+ok($denyLogin($denyKernel, '198.51.100.10', $password)->status() !== 303, 'deny CIDR range bars the correct password');
+$v6Deny = $denyLogin($denyKernel, '2001:DB8:bad::5', $password);
+ok($v6Deny->status() !== 303, 'IPv6 deny range bars across representation forms');
+
+// The response is indistinguishable from a credential failure, so the policy
+// shape cannot be probed, while the audit hook carries the real status.
+$denyAudit = $denyLogin($denyKernel, '203.0.113.150', 'definitely wrong');
+$denyAuditBody = $denyAudit->body();
+$wrongOnlyKernel = Kernel::boot(makeAuthApp(true, ['auth'], $remConfig));
+$wrongOnly = $denyLogin($wrongOnlyKernel, '203.0.113.151', 'definitely wrong');
+ok(!str_contains(strtolower($denyAuditBody), 'denied') && !str_contains(strtolower($denyAuditBody), 'address'), 'denial response never reveals the policy');
+$deniedEvents = array_filter($denyEvents, static fn(array $event): bool => ($event['status'] ?? '') === 'denied');
+ok(count($deniedEvents) >= 3, 'every denial is audited through the login failure hook with its real status');
+$firstDeny = reset($deniedEvents) ?: [];
+ok(($firstDeny['username'] ?? '') === 'remuser' && ($firstDeny['ip'] ?? '') !== '', 'denial audit carries username and address for observability');
+
+// Denials cost nothing: the throttle store stays empty no matter how often a
+// denied client hammers.
+for ($i = 0; $i < 4; $i++) {
+    $denyLogin($denyKernel, '203.0.113.150', 'bruteforce');
+}
+$denyThrottle = (string)@file_get_contents($denyRoot . '/data/auth/login-attempts.json');
+ok(!str_contains($denyThrottle, 'pairs'), 'denied clients never reach the throttle store');
+
+// Non-listed addresses still log in normally through the same configuration.
+clearAuthSessionState();
+$freeKernel = Kernel::boot($denyRoot);
+ok($denyLogin($freeKernel, '203.0.113.151', $password)->status() === 303, 'addresses outside the deny lists log in normally');
+clearAuthSessionState();
+
+// A non-empty allow list bars everything it does not contain; the deny list
+// still wins inside it.
+$allowConfig = $denyConfig;
+$allowConfig['login']['ip_deny'] = ['203.0.113.160'];
+$allowConfig['login']['ip_allow'] = ['203.0.113.160/29'];
+$allowRoot = makeAuthApp(true, ['auth'], $allowConfig);
+$allowKernel = Kernel::boot($allowRoot);
+ok($denyLogin($allowKernel, '203.0.113.199', $password)->status() !== 303, 'a non-empty allow list bars everything outside it');
+ok($denyLogin($allowKernel, '203.0.113.160', $password)->status() !== 303, 'the deny list wins even inside the allow range');
+clearAuthSessionState();
+$allowOkKernel = Kernel::boot($allowRoot);
+ok($denyLogin($allowOkKernel, '203.0.113.161', $password)->status() === 303, 'an allowed address logs in normally');
+clearAuthSessionState();
+
+// A scalar list entry is honored as one entry instead of silently dropping
+// the policy — the operator intent is unambiguous, and dropping it would
+// fail an allow policy open.
+$scalarConfig = $denyConfig;
+$scalarConfig['login']['ip_deny'] = [];
+$scalarConfig['login']['ip_allow'] = '203.0.113.170';
+$scalarKernel = Kernel::boot(makeAuthApp(true, ['auth'], $scalarConfig));
+ok($denyLogin($scalarKernel, '203.0.113.199', $password)->status() !== 303, 'a scalar allow entry still bars outside addresses');
+clearAuthSessionState();
+$scalarOkKernel = Kernel::boot(makeAuthApp(true, ['auth'], $scalarConfig));
+ok($denyLogin($scalarOkKernel, '203.0.113.170', $password)->status() === 303, 'the scalar allow entry admits its own address');
+clearAuthSessionState();
+
 // --- Step-up confirmation contract ------------------------------------------
 // The neutral recent-proof contract: password natively, extension methods
 // through the documented filter, one shared guessing budget with login.

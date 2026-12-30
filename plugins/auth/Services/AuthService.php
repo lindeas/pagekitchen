@@ -180,6 +180,24 @@ final class AuthService
     public function attempt(string $username, string $password, bool $rememberMe, string $ip, array $hookContext = []): array
     {
         $username = trim($username);
+        // Address policy runs before everything — before the throttle write,
+        // before extension gates, before any hint of credential work. A
+        // denied client must cost exactly nothing: no budget storage it can
+        // grow by rotating addresses, no verification time it can burn. The
+        // response renders the same credential-failure message so the policy
+        // shape cannot be probed from the body — the cheaper timing is the
+        // point of the policy, not a leak, because knowing one is denied
+        // does not help evade it. The failure hook carries the real status
+        // for audit. Sessions are not address-bound: this gate covers the
+        // login transport only.
+        if ($this->isDeniedAddress($ip)) {
+            $result = [
+                'status' => 'denied',
+                'message' => 'The username or password is incorrect.',
+            ];
+            $this->dispatchFailure($result, $username, $ip, $rememberMe, []);
+            return $result;
+        }
         $throttle = $this->throttle();
         $state = $throttle->checkAndRecord($username, $ip);
         if ($state['limited']) {
@@ -565,6 +583,38 @@ final class AuthService
         ]);
         $account = UserDirectory::normalizeAccount($provided);
         return $account ?? $this->directory->findById($id);
+    }
+
+    /**
+     * Whether the client address is barred from even attempting a login.
+     * The deny list wins first; a non-empty allow list then bars everything
+     * it does not contain. Both lists take exact addresses or CIDR ranges
+     * and default to empty — no policy at all — because a lockout-by-default
+     * surprise is worse than no list. Matching normalizes address forms
+     * through the same fuzz-proven core primitive trusted-proxy resolution
+     * uses, so IPv6 representations cannot slip past an exact entry.
+     */
+    private function isDeniedAddress(string $ip): bool
+    {
+        $login = is_array($this->config['login'] ?? null) ? $this->config['login'] : [];
+        // Scalars count as single-entry lists: an operator who forgets the
+        // array brackets means exactly one entry, and silently dropping that
+        // intent would fail an allow policy open to the entire internet.
+        $deny = $this->addressList($login['ip_deny'] ?? null);
+        $allow = $this->addressList($login['ip_allow'] ?? null);
+        if (\PageKitchen\Core\ClientConnection::ipInList($ip, $deny)) {
+            return true;
+        }
+        return $allow !== [] && !\PageKitchen\Core\ClientConnection::ipInList($ip, $allow);
+    }
+
+    /** Normalize one address-list config value: arrays pass through, a scalar becomes one entry. */
+    private function addressList(mixed $value): array
+    {
+        if (is_array($value)) {
+            return $value;
+        }
+        return is_string($value) && trim($value) !== '' ? [trim($value)] : [];
     }
 
     /** Construct the throttle lazily so read-only session checks never touch storage. */
