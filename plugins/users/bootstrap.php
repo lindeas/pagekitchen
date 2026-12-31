@@ -33,8 +33,9 @@ use PageKitchen\Plugins\Users\Services\UserStore;
  * secrets: every account that crosses these boundaries passes through
  * UserStore::publicAccount first.
  *
- *   users.account.find / users.account.find_id — filters: public-safe account
- *       lookup by username or id; context carries username or id.
+ *   users.account.find / users.account.find_id / users.account.find_email —
+ *       filters: public-safe account lookup by username, id, or email;
+ *       context carries username, id, or email.
  *
  *   users.account.create — filter: create an account.
  *       value: null
@@ -143,6 +144,21 @@ pk_register_filter('users.account.find_id', static function (mixed $value, array
         return $value;
     }
     $account = $store->findById($id);
+    return $account !== null ? UserStore::publicAccount($account) : $value;
+});
+
+// Email is unique per account, so email-first flows such as registration
+// need the same lookup keyed by address rather than username.
+pk_register_filter('users.account.find_email', static function (mixed $value, array $context): mixed {
+    if (is_array($value)) {
+        return $value;
+    }
+    $store = pk_users_store_for($context);
+    $email = trim((string)($context['email'] ?? ''));
+    if ($store === null || $email === '') {
+        return $value;
+    }
+    $account = $store->findByEmail(strtolower($email));
     return $account !== null ? UserStore::publicAccount($account) : $value;
 });
 

@@ -93,6 +93,7 @@ revocation internals. Mutating filters return a uniform result:
 |--------------------------------|---------------------------------|-------------------------|
 | `users.account.find`           | `username`                      | account or pass-through |
 | `users.account.find_id`        | `id`                            | account or pass-through |
+| `users.account.find_email`     | `email`                         | account or pass-through |
 | `users.account.create`         | create input (see below)        | result array            |
 | `users.account.update_profile` | `id`, `display_name`?, `email`? | result array            |
 | `users.account.set_password`   | `id`, `password_hash`           | result array            |

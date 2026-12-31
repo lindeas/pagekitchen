@@ -6,7 +6,7 @@ neutral default presentation so its feature works and looks complete before
 any theme knows it exists. Plugins are optional and are never required for a
 static website.
 
-Six bundled plugins are the reference implementations. `breadcrumbs` is the
+Eight bundled plugins are the reference implementations. `breadcrumbs` is the
 small complete example: one filter, one asset, no state. `contact` is the
 full example: a route with a controller, services, views, configuration, and
 private runtime state. `antispam` is the protection-service example: no routes
@@ -17,7 +17,12 @@ identity-service example: optional authentication, shared feature sessions,
 account provider filters, and route access integration without a database
 dependency. `email` is the delivery-service example: transactional mail
 behind the `email.send` contract with transport abstraction, a file-backed
-retry spool, and the shared transactional template inventory.
+retry spool, and the shared transactional template inventory. `users` is the
+account-provider example: a database-backed mutable account store behind
+public-safe service filters, owning its schema and migrations. `account` is
+the lifecycle-consumer example: self-service registration with email
+verification that composes the provider, delivery, and protection contracts
+without coupling to any of their implementations.
 
 ## Authoring principles
 

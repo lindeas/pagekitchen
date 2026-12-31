@@ -267,7 +267,8 @@ final class UserStore
         return null;
     }
 
-    private function findByEmail(string $email): ?array
+    /** Look up one account by its unique email address. */
+    public function findByEmail(string $email): ?array
     {
         $stmt = $this->db->prepare('SELECT * FROM users WHERE email = ?');
         $stmt->execute([$email]);

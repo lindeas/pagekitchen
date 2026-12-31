@@ -1,0 +1,66 @@
+<?php
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+/**
+ * Account plugin configuration example.
+ *
+ * Copy to config/plugins/account.conf.php in a deployment and adjust. Every
+ * key has a secure code default, so the file is optional unless a value
+ * needs changing.
+ */
+return [
+    'register' => [
+        // Master switch for public self-service registration. When false the
+        // route renders a clean unavailable notice instead of the form.
+        'enabled' => true,
+
+        // Navigation entry label; empty disables the entry for sites that
+        // place their own link.
+        'navigation_label' => 'Register',
+
+        // Verification tokens are single-use and expire after this many
+        // seconds. 24 hours gives a slow mailbox time without keeping the
+        // attack window open long.
+        'token_ttl' => 86400,
+
+        // Password policy for self-service accounts. The minimum matches the
+        // operator provisioning tool so all account creation paths enforce
+        // the same floor; the maximum is a denial-of-service bound on the
+        // hashing cost, not a user-facing restriction.
+        'password_min_length' => 12,
+        'password_max_length' => 1024,
+
+        // How accounts get their username. 'auto' derives one from the email
+        // address and the visitor never sees the question; 'choose' adds a
+        // username field to the form and the visitor picks their own, with
+        // the minimum length below. The provider's own rules always apply:
+        // lowercase letters, digits, dot, dash, underscore, at most 64
+        // characters, starting with a letter or digit.
+        'username_mode' => 'auto',
+        'username_min_length' => 3,
+
+        // Roles every self-registered account starts with. Keep this empty
+        // or minimal — anything powerful here is one form submission away
+        // from any visitor.
+        'default_roles' => [],
+
+        // When someone registers with an address that already has an
+        // established account, the owner receives a security notice by
+        // email. The notice is the default because it alerts the owner to
+        // probing and signposts forgetful owners to the sign-in page; the
+        // account itself is never touched either way.
+        'security_notice' => true,
+
+        // URL of the site's terms page. When set, the form shows a required
+        // acceptance checkbox linking to it; empty means no acceptance step.
+        'terms_url' => '',
+
+        // Registration attempts are throttled per source address and in
+        // aggregate. Setting a limit to zero disables only that budget.
+        'throttle_attempts' => 5,
+        'throttle_global_attempts' => 100,
+        'throttle_window' => 3600,
+        'throttle_max_entries' => 1000,
+        'throttle_file' => 'data/account/register-attempts.json',
+    ],
+];
