@@ -478,6 +478,30 @@ site.
 
 ## Sessions and login protection
 
+The keys behind this section, all optional with secure defaults:
+`navigation_label` (default `Log in`) labels the automatic main-navigation
+entry; an empty string disables it. Session timing lives under `session`:
+
+| Key                   | Default | Meaning                          |
+|-----------------------|---------|----------------------------------|
+| `lifetime`            | `7200`  | idle session lifetime in seconds |
+| `regenerate_interval` | `1800`  | session-id rotation interval     |
+| `revalidate_interval` | `30`    | revocation check frequency       |
+
+Login protection lives under `login`; `ip_deny`, `ip_allow`, and
+`captcha_after_failures` are described in the prose below. The throttle keys:
+
+| Key                        | Default                         | Meaning                    |
+|----------------------------|---------------------------------|----------------------------|
+| `throttle_attempts`        | `5`                             | pair attempts per window   |
+| `throttle_ip_attempts`     | `10`                            | per-address per window     |
+| `throttle_global_attempts` | `100`                           | site-wide per window       |
+| `throttle_window`          | `900`                           | window in seconds          |
+| `throttle_max_entries`     | `1000`                          | buckets kept, floor of 100 |
+| `throttle_file`            | `data/auth/login-attempts.json` | attempt store path         |
+
+A zero budget disables that individual check.
+
 - Sessions start only for authentication or for a feature that asks for the
   current user. Public static pages do not pay that cost merely because the
   plugin is enabled.

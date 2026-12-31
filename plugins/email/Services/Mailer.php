@@ -176,7 +176,13 @@ final class Mailer
         if ($boundary !== null) {
             $headers['Content-Type'] = 'multipart/alternative; boundary="' . $boundary . '"';
         } else {
+            // The single-part plain body declares its encoding explicitly:
+            // without the header the default is 7bit, which non-ASCII text
+            // violates, and bare-LF lines are not valid MIME either. The
+            // quoted-printable encoder normalizes line endings as it encodes,
+            // so the one step covers both.
             $headers['Content-Type'] = 'text/plain; charset=UTF-8; format=flowed';
+            $headers['Content-Transfer-Encoding'] = 'quoted-printable';
         }
 
         $structural = array_map('strtolower', array_keys($headers));
@@ -196,13 +202,13 @@ final class Mailer
             $html = $this->templates->layout($rendered['html'], $siteName);
             $body = '--' . $boundary . "\r\n"
                 . "Content-Type: text/plain; charset=UTF-8; format=flowed\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
-                . quoted_printable_encode(trim($rendered['text'])) . "\r\n\r\n"
+                . self::encodeTextPart(trim($rendered['text'])) . "\r\n\r\n"
                 . '--' . $boundary . "\r\n"
                 . "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
-                . quoted_printable_encode(trim($html)) . "\r\n\r\n"
+                . self::encodeTextPart(trim($html)) . "\r\n\r\n"
                 . '--' . $boundary . "--\r\n";
         } else {
-            $body = trim($rendered['text']) . "\r\n";
+            $body = self::encodeTextPart(trim($rendered['text'])) . "\r\n";
         }
 
         return [
@@ -213,6 +219,19 @@ final class Mailer
             'body' => $body,
             'envelope_sender' => $from,
         ];
+    }
+
+    /**
+     * Quoted-printable one text part with valid MIME line endings. Template
+     * content arrives with bare LF breaks, and the encoder hex-encodes those
+     * as data bytes instead of emitting real line breaks, so the text is
+     * normalized to CRLF first — which the encoder then passes through as
+     * the genuine line delimiters a MIME body requires.
+     */
+    private static function encodeTextPart(string $text): string
+    {
+        $text = str_replace("\r\n", "\n", $text);
+        return quoted_printable_encode(str_replace("\n", "\r\n", $text));
     }
 
     /** Deliver one envelope through the configured transport. */

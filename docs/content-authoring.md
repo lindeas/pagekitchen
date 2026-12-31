@@ -40,6 +40,11 @@ single-line scalar values exist; richer YAML is deliberately out of scope.
 Drafts are honest: a non-`published` page does not render, does not appear in
 the resources index, and does not enter the sitemap.
 
+A `template` value names a view below `pages/`, so it is lowercase letters,
+digits, dashes, and slashes only. Anything else — dots above all — is not a
+template name at all, and the page renders through the standard `page`
+template instead.
+
 The document `<title>` combines the page title with the site name as
 `Page title — Site name`. The exception is a title of just the bare site
 name — normally the homepage, which is too thin for search results and

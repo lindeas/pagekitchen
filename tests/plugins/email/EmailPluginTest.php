@@ -242,6 +242,21 @@ ok($corruptSeen, 'stats surface corrupt dead letters instead of hiding them');
 
 // --- Mailer: envelope construction, transports, spool integration -----------
 
+// A text-only template takes the single-part plain path, which must still be
+// valid MIME: explicit transfer encoding, no raw 8bit bytes, CRLF lines.
+// Contact notifications are exactly this shape, often with non-ASCII names.
+$root = emailTestRoot();
+mkdir($root . '/tpl', 0777, true);
+file_put_contents($root . '/tpl/plain-only.txt', "Hallo {{name}}\n\nSecond line here.\n");
+$plainMailer = Mailer::fromConfig($root, ['transport' => 'file', 'from' => 'no-reply@fixture.test']);
+$plainMailer->send(['to' => 'u@x.test', 'subject' => 's', 'template' => 'plain-only', 'templates_dirs' => [$root . '/tpl'], 'variables' => ['name' => 'Åsa Wärm']]);
+$rawPlain = (string)file_get_contents(glob($root . '/data/email-outbox/*.eml')[0]);
+ok(str_contains($rawPlain, 'Content-Transfer-Encoding: quoted-printable'), 'single-part plain mail declares its encoding');
+ok(preg_match('/[^\x00-\x7F]/', $rawPlain) !== 1, 'single-part plain mail carries no raw 8bit bytes');
+ok(preg_match('/[^\r]\n/', $rawPlain) !== 1, 'single-part plain mail uses CRLF line endings');
+$plainBody = quoted_printable_decode(substr($rawPlain, strpos($rawPlain, "\r\n\r\n") + 4));
+ok(str_contains($plainBody, 'Åsa Wärm'), 'single-part plain content round-trips');
+
 // File transport produces a complete RFC-shaped message.
 $root = emailTestRoot();
 $mailer = Mailer::fromConfig($root, ['transport' => 'file', 'from' => 'no-reply@fixture.test', 'site_name' => 'Fixture']);

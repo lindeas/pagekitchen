@@ -19,9 +19,13 @@ The initial kernel now includes:
 - method-aware routing
 - capability-aware plugin loading
 - routed theme/plugin asset serving
-- optional contact-form plugin with CSRF protection and configurable delivery
+- optional contact-form plugin with delivery through the neutral mail contract
+- optional antispam plugin with layered, database-free submission protection
+- optional email plugin with transport abstraction and a retrying delivery spool
 - optional database plugin with lazy shared PDO connections
 - optional authentication plugin with hardened shared sessions and no database dependency
+- optional users plugin providing database-backed accounts to authentication
+- optional breadcrumbs plugin building path-based trails from content titles
 - dynamic sitemap and robots endpoints
 - bundled documentation and starter content
 - fast standalone core smoke tests
@@ -46,7 +50,7 @@ Copy and edit local configuration when needed:
 cp config/pagekitchen.conf.php.example config/pagekitchen.conf.php
 ```
 
-The contact page is optional and is enabled through the bundled contact plugin; see [plugins/contact/README.md](plugins/contact/README.md). Database-backed extensions can use the optional database plugin; see [plugins/database/README.md](plugins/database/README.md). Password authentication is optional and database-independent; see [plugins/auth/README.md](plugins/auth/README.md).
+The contact page is optional and is enabled through the bundled contact plugin; see [plugins/contact/README.md](plugins/contact/README.md). Transactional mail delivery is the email plugin's neutral contract; see [plugins/email/README.md](plugins/email/README.md). Database-backed extensions can use the optional database plugin; see [plugins/database/README.md](plugins/database/README.md). Password authentication is optional and database-independent; see [plugins/auth/README.md](plugins/auth/README.md).
 
 ## Testing
 
