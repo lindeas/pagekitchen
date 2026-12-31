@@ -1,0 +1,10 @@
+{
+  "name": "email",
+  "version": "1.0.0",
+  "description": "Neutral transactional mail delivery: transport abstraction, file-backed spool with retry, and the shared template inventory behind the email.send contract",
+  "requires": {
+    "database": false,
+    "auth": false,
+    "plugins": []
+  }
+}

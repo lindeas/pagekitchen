@@ -107,6 +107,21 @@ mkdir($base . '/views-root/app/Views/pages', 0777, true);
 file_put_contents($base . '/views-root/app/Views/pages/page.php', 'standard page');
 ok($view->renderPartial('pages/home') === 'standard page', 'missing page template degrades to standard page');
 
+// Frontmatter-selected template names are data, not code: traversal input
+// must degrade to the standard page template instead of including whatever
+// PHP file the path reaches.
+mkdir($base . '/views-root/app/Views/errors', 0777, true);
+file_put_contents($base . '/views-root/app/Views/errors/404.php', 'ERROR-TEMPLATE-MARKER');
+ok($view->renderPartial('pages/../../../app/Views/errors/404') === 'standard page', 'traversal template input degrades to standard page');
+$loudFailure = false;
+try {
+    $view->renderPartial('../escape');
+    $loudFailure = false;
+} catch (RuntimeException) {
+    $loudFailure = true;
+}
+ok($loudFailure, 'traversal outside the content flow fails loudly');
+
 // A theme-provided custom template still wins over the fallback.
 mkdir($base . '/views-root/themes/custom/views/pages', 0777, true);
 file_put_contents($base . '/views-root/themes/custom/views/pages/home.php', 'theme home');

@@ -80,6 +80,10 @@ chmod g+w data/pagekitchen.sqlite
 
 Operators who prefer not to share a group can instead run the CLI as the web server user (`sudo -u www-data php scripts/migrate.php --apply`), which keeps single-owner semantics; pick one arrangement and use it consistently, because alternating owners without group access recreates the lockout. MariaDB and MySQL deployments never face this problem — the server owns the storage and every client connects over the network — which is one reason to prefer them when several operator accounts or automation writers share a database.
 
+## Email spool ownership and cron
+
+The email plugin's retry spool has the same two-writer shape as SQLite: the web server writes entries when sends fail and drains a few opportunistically on successful sends, while the cron worker (`php plugins/email/scripts/spool-drain.php`) retries the rest. Run the cron job as the web server user — the single-owner arrangement from the SQLite section — or share a group exactly as documented there. A root-run cron that claims entries creates files the web process cannot write, and the failure surfaces as spooled mail that web-side drains can no longer touch. See `plugins/email/README.md` for the worker contract, dead letters, and the `--stats` inspection mode.
+
 ## Authentication plugin deployment
 
 Password authentication is optional and database-independent. The static site does not start an authentication session. When a feature needs the bundled provider, enable the core capability with `'auth' => ['enabled' => true]`, enable `auth` in `plugins.enabled`, copy `plugins/auth/config.example.php` to `config/plugins/auth.conf.php`, and configure accounts or an external account-provider plugin there. Configuration-managed accounts store password hashes only, never plain passwords. Login throttling writes below `data/`, so that directory must be writable by the web server while remaining outside `public_html`. See `plugins/auth/README.md` for the account, session, hook, and protected-route contract.

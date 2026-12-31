@@ -1,0 +1,19 @@
+<p style="margin:0 0 16px 0;font-size:16px;font-weight:600;color:#0f172a">Hello {{user_name}},</p>
+<p style="margin:0 0 16px 0;line-height:1.65;color:#334155">This is a security notice for your account on {{site_name}}.</p>
+<p style="margin:0 0 16px 0;line-height:1.65;color:#334155">{{notice_text}}</p>
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;margin:0 0 16px 0">
+    <tr>
+        <td style="padding:6px 12px 6px 0;font-weight:600;color:#475569;width:110px;font-size:14px">Time:</td>
+        <td style="padding:6px 0;color:#0f172a;font-size:14px">{{event_time}}</td>
+    </tr>
+{{#event_ip}}
+    <tr>
+        <td style="padding:6px 12px 6px 0;font-weight:600;color:#475569;width:110px;font-size:14px">Address:</td>
+        <td style="padding:6px 0;color:#0f172a;font-size:14px">{{event_ip}}</td>
+    </tr>
+{{/event_ip}}
+</table>
+<p style="margin:0 0 16px 0;line-height:1.65;color:#334155">If this was you, no action is needed. If you do not recognize this activity, review your account security immediately.</p>
+{{#security_url}}
+<p style="margin:0;line-height:1.65;color:#334155">Your account security page: <a href="{{security_url}}" style="color:#2563eb;text-decoration:underline">{{security_url}}</a></p>
+{{/security_url}}

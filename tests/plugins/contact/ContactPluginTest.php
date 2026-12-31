@@ -25,8 +25,6 @@ require_once dirname(__DIR__, 2) . '/test-support.php';
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\PluginRouteRegistry;
 use PageKitchen\Core\Request;
-use PageKitchen\Plugins\Contact\Services\ContactMailer;
-use PageKitchen\Plugins\Contact\Services\ContactPaths;
 
 $passed = 0;
 $failed = 0;
@@ -43,7 +41,7 @@ function ok(bool $condition, string $name): void
     }
 }
 
-function makeContactApp(bool $contactEnabled, string $spool, ?string $navigationLabel = null, bool $navigationHasContact = false, array $antispamExtra = [], bool $antispamEnabled = true): string
+function makeContactApp(bool $contactEnabled, ?string $navigationLabel = null, bool $navigationHasContact = false, array $antispamExtra = [], bool $antispamEnabled = true, bool $emailEnabled = true): string
 {
     $root = sys_get_temp_dir() . '/pk-contact-test-' . getmypid() . '-' . uniqid();
     pk_test_register_cleanup($root);
@@ -55,6 +53,7 @@ function makeContactApp(bool $contactEnabled, string $spool, ?string $navigation
     mkdir($root . '/plugins', 0777, true);
     symlink(dirname(__DIR__, 3) . '/plugins/contact', $root . '/plugins/contact');
     symlink(dirname(__DIR__, 3) . '/plugins/antispam', $root . '/plugins/antispam');
+    symlink(dirname(__DIR__, 3) . '/plugins/email', $root . '/plugins/email');
 
     $enabledList = [];
     if ($contactEnabled) {
@@ -62,6 +61,9 @@ function makeContactApp(bool $contactEnabled, string $spool, ?string $navigation
     }
     if ($antispamEnabled) {
         $enabledList[] = "'antispam'";
+    }
+    if ($emailEnabled) {
+        $enabledList[] = "'email'";
     }
     $enabled = '[' . implode(', ', $enabledList) . ']';
     // A null label leaves the key absent so the plugin default applies; any
@@ -75,12 +77,6 @@ return [
     'theme' => 'base',
     'routing' => ['mode' => 'query'],
     'navigation' => {$navigation},
-    'contact' => [
-        'recipient' => 'contact@example.test',
-        'transport' => 'file',
-        'from' => 'no-reply@example.test',
-        'spool' => '{$spool}',{$labelLine}
-    ],
     'database' => ['enabled' => false],
     'auth' => ['enabled' => false],
     'plugins' => ['enabled' => {$enabled}],
@@ -101,6 +97,20 @@ PHP);
 return [{$extraLines}
 ];
 PHP);
+    file_put_contents($root . '/config/plugins/contact.conf.php', <<<PHP
+<?php
+return [
+    'recipient' => 'contact@example.test',{$labelLine}
+];
+PHP);
+    file_put_contents($root . '/config/plugins/email.conf.php', <<<'PHP'
+<?php
+return [
+    'transport' => 'file',
+    'from' => 'no-reply@example.test',
+    'outbox_dir' => 'data/email-outbox',
+];
+PHP);
     file_put_contents($root . '/config/routes.php', <<<'PHP'
 <?php
 use PageKitchen\Controllers\PageController;
@@ -116,6 +126,12 @@ PHP);
     file_put_contents($root . '/app/Views/errors/404.php', 'missing');
     file_put_contents($root . '/content/pages/home.md', "---\ntitle: Home\n---\n\nHome body.\n");
     return $root;
+}
+
+/** The email plugin's file-transport outbox inside one fixture root. */
+function contactOutboxFiles(string $root): array
+{
+    return glob($root . '/data/email-outbox/*.eml') ?: [];
 }
 
 /** Fetch the form and pull a fresh nonce out of its markup. */
@@ -138,24 +154,21 @@ function validContactPost(string $token): array
 }
 
 $_SERVER['SCRIPT_NAME'] = '/index.php';
-$spool = sys_get_temp_dir() . '/pk-contact-spool-' . getmypid() . '-' . uniqid();
-pk_test_register_cleanup($spool);
 
 // The unprotected scenario must run before the first antispam-enabled kernel
 // boots in this process: hook registrations are process-global state, so once
 // an antispam kernel has booted its filters answer every later kernel too.
 // It uses its own spool so later delivery counts are unaffected.
-$spoolUnprotected = sys_get_temp_dir() . '/pk-contact-spool-open-' . getmypid() . '-' . uniqid();
-pk_test_register_cleanup($spoolUnprotected);
-$unprotectedKernel = Kernel::boot(makeContactApp(true, $spoolUnprotected, null, false, [], false));
+$unprotectedRoot = makeContactApp(true, null, false, [], false);
+$unprotectedKernel = Kernel::boot($unprotectedRoot);
 $response = $unprotectedKernel->handle(new Request('GET', '/contact', [], [], []));
 ok($response->status() === 200, 'unprotected form still renders');
 ok(!str_contains($response->body(), 'as_token'), 'unprotected form carries no protection fields');
 $response = $unprotectedKernel->handle(new Request('POST', '/contact', [], validContactPost(''), []));
 ok($response->status() === 303, 'unprotected submission delivers without any token');
-ok(count(glob($spoolUnprotected . '/*.txt') ?: []) === 1, 'unprotected message reaches the spool');
+ok(count(contactOutboxFiles($unprotectedRoot)) === 1, 'unprotected message reaches the outbox');
 
-$root = makeContactApp(true, $spool);
+$root = makeContactApp(true);
 $kernel = Kernel::boot($root);
 
 $response = $kernel->handle(new Request('GET', '/contact', [], [], []));
@@ -175,8 +188,8 @@ ok($secondToken !== '' && $secondToken !== $token, 'every rendered form carries 
 $response = $kernel->handle(new Request('POST', '/contact', [], validContactPost($token), []));
 ok($response->status() === 303, 'valid submission redirects after delivery');
 ok(($response->headers()['Location'] ?? '') === '/?page=contact', 'valid submission redirects back to contact');
-$files = glob($spool . '/*.txt') ?: [];
-ok(count($files) === 1, 'file transport writes one spooled message');
+$files = contactOutboxFiles($root);
+ok(count($files) === 1, 'file transport writes one outbox message');
 $spooled = $files === [] ? '' : (string)file_get_contents($files[0]);
 ok(str_contains($spooled, 'To: contact@example.test'), 'spooled message uses configured recipient');
 ok(str_contains($spooled, 'Reply-To: person@example.test'), 'spooled message uses submitter as Reply-To');
@@ -191,8 +204,7 @@ ok(str_contains($response->body(), 'Your message has been sent.'), 'success flas
 $response = $kernel->handle(new Request('POST', '/contact', [], validContactPost($token), []));
 ok($response->status() === 403, 'replayed nonce is rejected');
 ok(str_contains($response->body(), 'security token is invalid'), 'replay renders the invalid-token message');
-$files = glob($spool . '/*.txt') ?: [];
-ok(count($files) === 1, 'replayed submission is not delivered');
+ok(count(contactOutboxFiles($root)) === 1, 'replayed submission is not delivered');
 
 $invalidPost = validContactPost(freshContactToken($kernel));
 $invalidPost['email'] = 'not-an-email';
@@ -214,8 +226,7 @@ $honeypotPost = validContactPost(freshContactToken($kernel));
 $honeypotPost['website'] = 'spam.example';
 $response = $kernel->handle(new Request('POST', '/contact', [], $honeypotPost, []));
 ok($response->status() === 303, 'honeypot submission receives a normal redirect');
-$files = glob($spool . '/*.txt') ?: [];
-ok(count($files) === 1, 'honeypot submission is not delivered');
+ok(count(contactOutboxFiles($root)) === 1, 'honeypot submission is not delivered');
 
 $injectionPost = validContactPost(freshContactToken($kernel));
 $injectionPost['subject'] = "Hello\r\nX-Injected: yes";
@@ -224,20 +235,20 @@ ok($response->status() === 303, 'multiline subject input is accepted only after 
 // Normalization flattens CR/LF into spaces, so the input text survives in
 // the subject but can never become a header line of its own.
 $injected = false;
-foreach (glob($spool . '/*.txt') ?: [] as $spoolFile) {
+foreach (contactOutboxFiles($root) as $spoolFile) {
     $injected = $injected || (bool)preg_match('/^X-Injected/m', (string)file_get_contents($spoolFile));
 }
 ok(!$injected, 'CRLF in the subject cannot inject headers');
 
 // Content scoring end-to-end: a link-drop spam shape is rejected honestly,
 // never delivered, and visible in the quarantine with its reason codes.
-$spoolCount = count(glob($spool . '/*.txt') ?: []);
+$spoolCount = count(contactOutboxFiles($root));
 $spamPost = validContactPost(freshContactToken($kernel));
 $spamPost['message'] = "Check https://spam1.example and https://spam2.example or www.spam3.example now";
 $response = $kernel->handle(new Request('POST', '/contact', [], $spamPost, []));
 ok($response->status() === 422, 'spam-shaped submission is rejected');
 ok(str_contains($response->body(), 'looks like spam'), 'spam rejection is honest about the reason');
-ok(count(glob($spool . '/*.txt') ?: []) === $spoolCount, 'spam-shaped submission is not delivered');
+ok(count(contactOutboxFiles($root)) === $spoolCount, 'spam-shaped submission is not delivered');
 $quarantineFile = $root . '/data/antispam-quarantine.log';
 ok(is_file($quarantineFile), 'quarantine log is written');
 $quarantined = (string)file_get_contents($quarantineFile);
@@ -248,10 +259,10 @@ ok(str_contains($quarantined, 'spam1.example'), 'quarantine entry preserves the 
 // behavior and must not be punished.
 $borderlinePost = validContactPost(freshContactToken($kernel));
 $borderlinePost['message'] = 'I read https://example.test/article and would like a quote for the same setup.';
-$spoolCount = count(glob($spool . '/*.txt') ?: []);
+$spoolCount = count(contactOutboxFiles($root));
 $response = $kernel->handle(new Request('POST', '/contact', [], $borderlinePost, []));
 ok($response->status() === 303, 'single-link genuine message is delivered');
-ok(count(glob($spool . '/*.txt') ?: []) === $spoolCount + 1, 'single-link message reaches the spool');
+ok(count(contactOutboxFiles($root)) === $spoolCount + 1, 'single-link message reaches the outbox');
 
 // The honeypot discard is quarantined as well: nothing evaporates silently.
 $before = is_file($quarantineFile) ? count(file($quarantineFile)) : 0;
@@ -263,17 +274,17 @@ ok($after === $before + 1, 'honeypot submission lands in the quarantine log');
 ok(str_contains((string)file_get_contents($quarantineFile), 'honeypot'), 'honeypot entry names its reason');
 
 // Scoring can be disabled for sites whose genuine mail trips it.
-$noScoreKernel = Kernel::boot(makeContactApp(true, $spool, null, false, ['spam_score_threshold' => 0]));
-$spoolCount = count(glob($spool . '/*.txt') ?: []);
+$noScoreRoot = makeContactApp(true, null, false, ['spam_score_threshold' => 0]);
+$noScoreKernel = Kernel::boot($noScoreRoot);
 $spammyPost = validContactPost(freshContactToken($noScoreKernel));
 $spammyPost['message'] = 'We actually sell crypto casino backlinks: https://a.example https://b.example https://c.example';
 $response = $noScoreKernel->handle(new Request('POST', '/contact', [], $spammyPost, []));
 ok($response->status() === 303, 'zero scoring threshold disables rejection');
-ok(count(glob($spool . '/*.txt') ?: []) === $spoolCount + 1, 'spam-shaped message is delivered when scoring is off');
+ok(count(contactOutboxFiles($noScoreRoot)) === 1, 'spam-shaped message is delivered when scoring is off');
 
 // Throttling end-to-end: a capped kernel rejects excess attempts with 429,
 // and rejected attempts burn budget exactly like successful ones.
-$throttledRoot = makeContactApp(true, $spool, null, false, ['rate_limit_per_ip' => 2]);
+$throttledRoot = makeContactApp(true, null, false, ['rate_limit_per_ip' => 2]);
 $throttledKernel = Kernel::boot($throttledRoot);
 $server = ['REMOTE_ADDR' => '10.9.9.9'];
 $kernel_request = static fn(array $post): Request => new Request('POST', '/contact', [], $post, $server);
@@ -289,7 +300,7 @@ ok(str_contains($response->body(), 'Too many messages'), 'throttle: the 429 page
 
 // Captcha integration: an enabled kernel renders the widget and widens the
 // content security policy for exactly the provider's domains.
-$captchaKernel = Kernel::boot(makeContactApp(true, $spool, null, false, [
+$captchaKernel = Kernel::boot(makeContactApp(true, null, false, [
     'captcha' => ['provider' => 'turnstile', 'site_key' => 'test-site-key', 'secret_key' => 'test-secret'],
 ]));
 $response = $captchaKernel->handle(new Request('GET', '/contact', [], [], []));
@@ -304,17 +315,6 @@ ok(!str_contains($response->body(), 'cf-turnstile'), 'no widget renders when cap
 $csp = $response->headers()['Content-Security-Policy'] ?? '';
 ok(!str_contains($csp, 'cloudflare'), 'CSP stays tight when captcha is disabled');
 
-$publicSpoolMailer = new ContactMailer($root, [
-    'recipient' => 'contact@example.test',
-    'transport' => 'file',
-    'spool' => 'data/../public_html/contact-mail',
-], ['name' => 'Fixture', 'base_url' => 'http://localhost']);
-ok(!$publicSpoolMailer->send(validContactPost('')), 'file transport refuses a public spool path');
-
-mkdir($root . '/public_html/spool-target', 0777, true);
-symlink($root . '/public_html/spool-target', $root . '/spool-link');
-ok(ContactPaths::isPublicPath($root, $root . '/spool-link/message.txt'), 'spool path helper resolves symlinks into public_html');
-
 $response = $kernel->handle(new Request('GET', '/contact/extra', [], [], []));
 ok($response->status() === 404, 'unknown contact action is not found');
 
@@ -322,22 +322,33 @@ ok($response->status() === 404, 'unknown contact action is not found');
 $response = $kernel->handle(new Request('GET', '/', [], [], []));
 ok(substr_count($response->body(), '|Contact') === 1, 'contact plugin appends its navigation entry by default');
 
-$customKernel = Kernel::boot(makeContactApp(true, $spool, 'Write to us'));
+$customKernel = Kernel::boot(makeContactApp(true, 'Write to us'));
 $response = $customKernel->handle(new Request('GET', '/', [], [], []));
 ok(str_contains($response->body(), '|Write to us'), 'custom navigation label renders');
 ok(!str_contains($response->body(), '|Contact'), 'custom label replaces the default');
 
-$hiddenKernel = Kernel::boot(makeContactApp(true, $spool, ''));
+$hiddenKernel = Kernel::boot(makeContactApp(true, ''));
 $response = $hiddenKernel->handle(new Request('GET', '/', [], [], []));
 ok(!str_contains($response->body(), '|Contact'), 'empty navigation label disables the automatic entry');
 
-$dedupKernel = Kernel::boot(makeContactApp(true, $spool, null, true));
+$dedupKernel = Kernel::boot(makeContactApp(true, null, true));
 $response = $dedupKernel->handle(new Request('GET', '/', [], [], []));
 ok(!str_contains($response->body(), '|Contact'), 'configured contact entry is never duplicated');
 ok(substr_count($response->body(), '|Reach us') === 1, 'configured contact entry survives untouched');
 
+// Without an enabled email provider the contract passes its default through:
+// delivery is unavailable and the visitor gets the honest not-configured
+// surface, never a pretended success.
+$noEmailRoot = makeContactApp(true, null, false, [], true, false);
+$noEmailKernel = Kernel::boot($noEmailRoot);
+$noEmailPost = validContactPost(freshContactToken($noEmailKernel));
+$response = $noEmailKernel->handle(new Request('POST', '/contact', [], $noEmailPost, []));
+ok($response->status() === 500, 'no email provider surfaces the not-configured error');
+ok(str_contains($response->body(), 'not configured'), 'not-configured message is honest about the cause');
+ok(count(contactOutboxFiles($noEmailRoot)) === 0, 'no provider means nothing pretends delivery');
+
 PluginRouteRegistry::reset();
-$disabledRoot = makeContactApp(false, $spool);
+$disabledRoot = makeContactApp(false);
 $disabledKernel = Kernel::boot($disabledRoot);
 $response = $disabledKernel->handle(new Request('GET', '/contact', [], [], []));
 ok($response->status() === 404, 'disabled contact plugin does not serve the route');

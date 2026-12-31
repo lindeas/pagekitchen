@@ -1,0 +1,17 @@
+Hello {{user_name}},
+
+This is a security notice for your account on {{site_name}}.
+
+{{notice_text}}
+
+Time: {{event_time}}
+{{#event_ip}}Address: {{event_ip}}
+{{/event_ip}}
+If this was you, no action is needed. If you do not recognize this
+activity, review your account security immediately.
+{{#security_url}}
+Your account security page:
+
+{{security_url}}
+{{/security_url}}
+— {{site_name}}

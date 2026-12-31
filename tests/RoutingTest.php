@@ -143,5 +143,25 @@ $response = $subdirKernel->handle(new Request('GET', '/pagekitchen', [], [], [])
 ok(str_contains($response->body(), 'href="/pagekitchen/?page=services/example-service"'), 'subdirectory site-relative page link keeps base path');
 ok(str_contains($response->body(), 'src="/pagekitchen/assets/test.css"'), 'subdirectory site-relative file link keeps base path');
 
+
+// A placeholder route in the rich target form keeps its declared methods:
+// the slug-matching wrapper must not double-wrap the definition, drop the
+// methods, and corrupt the callable.
+final class RichPlaceholderFixtureController
+{
+    public function __construct(private \PageKitchen\Core\Kernel $kernel) {}
+    public function handle(string $slug): \PageKitchen\Core\Response
+    {
+        return new \PageKitchen\Core\Response('slug:' . $slug, 200, $this->kernel->securityHeaders());
+    }
+}
+$richRouter = new \PageKitchen\Core\Router([
+    '/submit/{slug}' => ['handler' => [RichPlaceholderFixtureController::class, 'handle'], 'methods' => ['POST']],
+]);
+$response = $richRouter->dispatch(new Request('POST', '/submit/hello', [], [], []), $kernel);
+ok($response->status() === 200 && $response->body() === 'slug:hello', 'rich placeholder route dispatches with slug params');
+$response = $richRouter->dispatch(new Request('GET', '/submit/hello', [], [], []), $kernel);
+ok($response->status() === 405, 'rich placeholder route rejects undeclared methods');
+
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

@@ -1,11 +1,11 @@
 {
   "name": "contact",
   "version": "1.0.0",
-  "description": "Public contact form with validation, flash messages, and configurable delivery; spam protection through the antispam hook contract",
+  "description": "Public contact form with validation and flash messages; delivery through the email.send contract, spam protection through the antispam hook contract",
   "requires": {
     "database": false,
     "auth": false,
     "plugins": []
   },
-  "suggests": ["antispam"]
+  "suggests": ["antispam", "email"]
 }

@@ -112,27 +112,28 @@ to simulate web-server state. Keep that simulation explicit in the test.
 
 ## Current coverage
 
-| File                            | Verifies                                                        |
-|---------------------------------|-----------------------------------------------------------------|
-| `AntispamPluginTest`            | tokens, throttle, scorer, quarantine, captcha, login adapters   |
-| `AssetServingTest`              | routed assets, traversal and source protection                  |
-| `AuthPluginTest`                | login, throttling, remember-me, step-up, ip policy, captcha     |
-| `BreadcrumbsTest`               | trail building, slug fallback, plugin shadowing, stylesheets    |
-| `ClientConnectionTest`          | trusted-proxy resolution, forwarded-proto trust, kernel wiring  |
-| `ConfigConsistencyTest`         | example/defaults key parity, secure capability defaults         |
-| `ContactPluginTest`             | contact end-to-end, delivery, antispam integration              |
-| `ContentRepositoryTest`         | frontmatter, nested content, path traversal refusal             |
-| `DatabasePluginTest`            | capability gate, lazy SQLite PDO, dependency and path safety    |
-| `DatabaseMysqlIntegrationTest`  | live connections, writes, PDO class, collation, password safety |
-| `ExtensionHooksTest`            | site, navigation, footer, license, social, and asset filters    |
-| `HeadTest`                      | metadata, navigation, footer, license, social, and assets       |
-| `MarkdownTest`                  | formatting subset, escaping, unsafe URL handling                |
-| `MigrationMysqlIntegrationTest` | live DDL semantics, named locks, mysql variants, users schema   |
-| `MigrationRunnerTest`           | ledger lifecycle, driver variants, lint, verify, resolve        |
-| `PluginAndViewTest`             | plugin capabilities, config merge, theme/plugin view fallback   |
-| `RoutingTest`                   | query mode, subdirectories, methods, redirects, headers         |
-| `SitemapGeneratorTest`          | published URL inventory and XML generation                      |
-| `UsersPluginTest`               | account store, auth provider, remember-me storage, operator CLI |
+| File                            | Verifies                                                       |
+|---------------------------------|----------------------------------------------------------------|
+| `AntispamPluginTest`            | tokens, throttle, scorer, quarantine, captcha, login adapters  |
+| `AssetServingTest`              | routed assets, traversal and source protection                 |
+| `AuthPluginTest`                | login, throttling, remember-me, step-up, ip policy, captcha    |
+| `BreadcrumbsTest`               | trail building, slug fallback, plugin shadowing, stylesheets   |
+| `ClientConnectionTest`          | trusted-proxy resolution, forwarded-proto trust, kernel wiring |
+| `ConfigConsistencyTest`         | example/defaults key parity, secure capability defaults        |
+| `ContactPluginTest`             | contact end-to-end, contract delivery, antispam integration    |
+| `ContentRepositoryTest`         | frontmatter, nested content, path traversal refusal            |
+| `DatabasePluginTest`            | capability gate, lazy SQLite PDO, dependency and path safety   |
+| `EmailPluginTest`               | templates, transports, spool retry, dead-letter, send contract |
+| `DatabaseMysqlIntegrationTest`  | live connections, writes, collation, password safety           |
+| `ExtensionHooksTest`            | site, navigation, footer, license, social, and asset filters   |
+| `HeadTest`                      | metadata, navigation, footer, license, social, and assets      |
+| `MarkdownTest`                  | formatting subset, escaping, unsafe URL handling               |
+| `MigrationMysqlIntegrationTest` | live DDL semantics, named locks, mysql variants                |
+| `MigrationRunnerTest`           | ledger lifecycle, driver variants, lint, verify, resolve       |
+| `PluginAndViewTest`             | plugin capabilities, config merge, theme/plugin view fallback  |
+| `RoutingTest`                   | query mode, subdirectories, methods, redirects, headers        |
+| `SitemapGeneratorTest`          | published URL inventory and XML generation                     |
+| `UsersPluginTest`               | account store, auth provider, remember-me store, operator CLI  |
 
 Coverage is still thin for end-to-end web-server execution; the suite exercises the kernel in-process instead. Add focused tests when that area changes.
 

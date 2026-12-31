@@ -89,16 +89,16 @@ revocation internals. Mutating filters return a uniform result:
 `error` is a machine-readable code (`invalid_username`, `invalid_email`,
 `invalid_input`, `duplicate_username`, `duplicate_email`, `not_found`).
 
-| Filter                         | Context keys                    | Result                          |
-|--------------------------------|---------------------------------|---------------------------------|
-| `users.account.find`           | `username`                      | public account or pass-through  |
-| `users.account.find_id`        | `id`                            | public account or pass-through  |
-| `users.account.create`         | create input (see below)        | result array                    |
-| `users.account.update_profile` | `id`, `display_name`?, `email`? | result array                    |
-| `users.account.set_password`   | `id`, `password_hash`           | result array                    |
-| `users.account.set_active`     | `id`, `active`                  | result array                    |
-| `users.account.set_roles`      | `id`, `roles`                   | result array                    |
-| `users.account.list`           | `limit`?, `offset`?             | `['accounts', 'count']`         |
+| Filter                         | Context keys                    | Result                  |
+|--------------------------------|---------------------------------|-------------------------|
+| `users.account.find`           | `username`                      | account or pass-through |
+| `users.account.find_id`        | `id`                            | account or pass-through |
+| `users.account.create`         | create input (see below)        | result array            |
+| `users.account.update_profile` | `id`, `display_name`?, `email`? | result array            |
+| `users.account.set_password`   | `id`, `password_hash`           | result array            |
+| `users.account.set_active`     | `id`, `active`                  | result array            |
+| `users.account.set_roles`      | `id`, `roles`                   | result array            |
+| `users.account.list`           | `limit`?, `offset`?             | `['accounts', 'count']` |
 
 Create input keys: `username`, `password_hash`, optional `email`,
 `display_name`, `roles` list, `active` boolean.

@@ -144,6 +144,23 @@ ok($stats['store_usable'], 'throttle stats: store reports usable');
 ok(($stats['per_ip']['10.0.2.1'] ?? 0) === 2, 'throttle stats: per-IP counts are accurate');
 ok($stats['global_count'] >= 2, 'throttle stats: the global count accumulates');
 
+// The store bounds distinct source keys: a botnet rotating through thousands
+// of addresses must not grow the file — and every locked mutation of it —
+// linearly with attack volume. Volume still counts against the global cap.
+$boundThrottle = new Throttle($root, ['rate_limit_per_ip' => 0, 'rate_limit_global' => 0, 'throttle_store' => 'data/bound-throttle.json'], static function () use (&$throttleClock): int {
+    return $throttleClock;
+});
+for ($i = 0; $i < 4200; $i++) {
+    $boundThrottle->checkAndRecord('10.9.' . intdiv($i, 256) . '.' . ($i % 256));
+}
+$state = json_decode((string)file_get_contents($root . '/data/bound-throttle.json'), true);
+ok(count($state['ips']) <= 4096, 'throttle: distinct tracked IPs stay bounded under rotation');
+ok(count($state['global']) === 4200, 'throttle: rotating volume still counts against the global budget');
+// A source that earned its key before the bound keeps its accurate count.
+$boundThrottle->checkAndRecord('10.9.0.0');
+$state = json_decode((string)file_get_contents($root . '/data/bound-throttle.json'), true);
+ok(count($state['ips']['10.9.0.0']) === 2, 'throttle: known sources keep counting past the bound');
+
 // --- Scorer: exact cost arithmetic and the content-field contract ---------
 
 $scorer = new Scorer(['crypto']);

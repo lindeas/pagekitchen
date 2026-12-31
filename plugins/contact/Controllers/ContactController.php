@@ -6,7 +6,6 @@ namespace PageKitchen\Plugins\Contact\Controllers;
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 use PageKitchen\Plugins\Contact\Services\ContactFlash;
-use PageKitchen\Plugins\Contact\Services\ContactMailer;
 
 /**
  * Contact form controller.
@@ -95,16 +94,47 @@ final class ContactController
             );
         }
 
-        $config = (array)$this->kernel->config()->get('contact', []);
-        $mailer = new ContactMailer(
-            $this->kernel->root(),
-            $config,
-            (array)$this->kernel->config()->get('site', [])
-        );
-        if (!$mailer->isConfigured()) {
+        // Delivery goes through the neutral email contract: contact composes
+        // the notification, a provider plugin owns transport, spooling, and
+        // retry. The pass-through default means no provider is enabled — the
+        // same "not configured" surface operators saw before the extraction.
+        $contactConfig = (array)$this->kernel->config()->get('contact', []);
+        $recipient = trim((string)($contactConfig['recipient'] ?? ''));
+        if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
             return $this->render(500, 'error', 'Contact delivery is not configured. Please try again later.', [], $values);
         }
-        if (!$mailer->send($values)) {
+        $siteName = (string)(((array)$this->kernel->config()->get('site', []))['name'] ?? '');
+        $result = pk_apply_filter('email.send', [
+            'sent' => false,
+            'status' => 'unavailable',
+            'message_id' => null,
+            'error' => 'No email provider is enabled',
+        ], [
+            'kernel' => $this->kernel,
+            'message' => [
+                'to' => $recipient,
+                'subject' => 'Contact form: ' . trim(str_replace(["\r", "\n"], ' ', $values['subject'])),
+                'template' => 'contact-notification',
+                'templates_dirs' => [dirname(__DIR__) . '/Views/emails'],
+                'reply_to' => $values['email'],
+                'site_name' => $siteName,
+                'source' => 'contact',
+                'variables' => [
+                    'site_name' => $siteName,
+                    'name' => $values['name'],
+                    'email' => $values['email'],
+                    'subject' => $values['subject'],
+                    'message' => $values['message'],
+                ],
+            ],
+        ]);
+        $status = (string)($result['status'] ?? 'unavailable');
+        if ($status === 'unavailable') {
+            return $this->render(500, 'error', 'Contact delivery is not configured. Please try again later.', [], $values);
+        }
+        // 'spooled' counts as success for the visitor: the provider accepted
+        // the message and its retry queue owns delivery from here.
+        if (!(bool)($result['sent'] ?? false) && $status !== 'spooled') {
             return $this->render(500, 'error', 'Your message could not be sent. Please try again later.', [], $values);
         }
 

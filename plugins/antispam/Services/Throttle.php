@@ -30,6 +30,14 @@ final class Throttle
 {
     private const WINDOW_SECONDS = 3600;
 
+    // Distinct source addresses tracked at once. Without a bound, a botnet
+    // rotating through thousands of addresses grows the store — and every
+    // locked read-modify-write of it — linearly with attack volume for the
+    // whole window. The cap is a resource bound, not a security boundary:
+    // sources beyond it still cost against the global circuit-breaker, they
+    // simply no longer earn their own key.
+    private const MAX_TRACKED_IPS = 4096;
+
     /**
      * Caps come from the antispam configuration (`rate_limit_per_ip`,
      * `rate_limit_global`) with secure defaults; a zero cap disables that check.
@@ -66,7 +74,10 @@ final class Throttle
                 $reason = 'global_cap';
             }
 
-            $state['ips'][$ip][] = $now;
+            $known = isset($state['ips'][$ip]);
+            if ($known || count($state['ips']) < self::MAX_TRACKED_IPS) {
+                $state['ips'][$ip][] = $now;
+            }
             $state['global'][] = $now;
             return ['state' => $state, 'result' => ['ok' => $reason === 'ok', 'reason' => $reason]];
         });

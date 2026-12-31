@@ -1,0 +1,17 @@
+Hello,
+
+{{inviter_name}} invited you to {{site_name}}.
+{{#invitation_note}}
+They added this message:
+
+"{{invitation_note}}"
+{{/invitation_note}}
+To accept the invitation, open this link:
+
+{{invitation_url}}
+
+The invitation expires in {{expires_hours}} hours.
+
+If you were not expecting this, you can ignore this message.
+
+— {{site_name}}

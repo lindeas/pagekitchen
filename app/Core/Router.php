@@ -155,6 +155,13 @@ final class Router
             $regex = '#^' . str_replace('\\{slug\\}', '(.+)', preg_quote($pattern, '#')) . '$#';
             if (preg_match($regex, $path, $matches)) {
                 array_shift($matches);
+                // Preserve the rich target form: a placeholder route that
+                // declares methods or a handler key must survive wrapping
+                // intact, or normalization below double-wraps it, drops the
+                // declared methods, and corrupts the callable.
+                if (is_array($target) && isset($target['handler'])) {
+                    return ['params' => $matches] + $target;
+                }
                 return ['handler' => $target, 'params' => $matches];
             }
         }

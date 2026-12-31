@@ -1,0 +1,20 @@
+Hello {{user_name}},
+
+Your account on {{site_name}} has been created.
+
+{{#verification_url}}
+Before you can sign in, confirm your email address by opening this link:
+
+{{verification_url}}
+
+The link expires in {{expires_hours}} hours.
+{{/verification_url}}
+{{#login_url}}
+You can sign in here:
+
+{{login_url}}
+{{/login_url}}
+
+If you did not create this account, you can ignore this message.
+
+— {{site_name}}

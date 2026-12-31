@@ -19,7 +19,11 @@ The contact plugin is the reference consumer.
 | Content scoring    | post-validation | link-drop spam that plays the protocol well    |
 
 Every POST attempt costs throttle budget, including rejected ones — otherwise
-a bot could probe forever for free. Discarded submissions never evaporate:
+a bot could probe forever for free. The throttle store bounds the number of
+distinct source addresses it tracks (4096) so a botnet rotating through
+thousands of IPs cannot grow the file linearly with attack volume; sources
+beyond the bound still cost against the global circuit-breaker, they simply
+no longer earn their own key. Discarded submissions never evaporate:
 honeypot and scoring discards land in a capped quarantine log with reason
 codes, so false positives can be reviewed and the thresholds tuned against
 real data.
@@ -78,18 +82,18 @@ Copy `config.example.php` to `config/plugins/antispam.conf.php` in a
 deployment and adjust. Every key has a secure code default, so the protection
 is fully active with no configuration at all. The keys:
 
-| Key                     | Default                        | Controls                                  |
-|-------------------------|--------------------------------|-------------------------------------------|
-| `min_fill_seconds`      | 4                              | minimum age of the form at submission     |
-| `max_token_age_seconds` | 7200                           | maximum nonce lifetime                    |
-| `rate_limit_per_ip`     | 5                              | POST attempts per IP per hour, 0 disables |
-| `rate_limit_global`     | 30                             | total POST attempts per hour, 0 disables  |
-| `throttle_store`        | `data/antispam-throttle.json`  | throttle state file                       |
-| `quarantine_store`      | `data/antispam-quarantine.log` | quarantine log file                       |
-| `spam_keywords`         | a conservative built-in list   | case-insensitive keyword list             |
-| `spam_score_threshold`  | 4                              | scoring threshold, 0 disables scoring     |
-| `captcha`               | empty                          | `provider`, `site_key`, `secret_key`      |
-| `login_captcha`         | empty                          | same shape, independent login surface     |
+| Key                     | Default                        | Controls                             |
+|-------------------------|--------------------------------|--------------------------------------|
+| `min_fill_seconds`      | 4                              | minimum form age at submission       |
+| `max_token_age_seconds` | 7200                           | maximum nonce lifetime               |
+| `rate_limit_per_ip`     | 5                              | hourly POST cap per IP, 0 disables   |
+| `rate_limit_global`     | 30                             | hourly global POST cap, 0 disables   |
+| `throttle_store`        | `data/antispam-throttle.json`  | throttle state file                  |
+| `quarantine_store`      | `data/antispam-quarantine.log` | quarantine log file                  |
+| `spam_keywords`         | a conservative built-in list   | case-insensitive keyword list        |
+| `spam_score_threshold`  | 4                              | scoring threshold, 0 disables        |
+| `captcha`               | empty                          | `provider`, `site_key`, `secret_key` |
+| `login_captcha`         | empty                          | same shape for the login surface     |
 
 Details:
 

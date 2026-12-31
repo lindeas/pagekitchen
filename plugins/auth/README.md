@@ -353,12 +353,12 @@ between plugins. Logout revokes the presented chain server-side, and an
 explicit fresh login with the checkbox unchecked revokes it too — the user
 said the device must not persist, and it must not.
 
-| Key                       | Default                          | Meaning                             |
-|---------------------------|----------------------------------|-------------------------------------|
-| `remember.enabled`        | `true`                           | master switch; hides the checkbox   |
-| `remember.lifetime`       | `2592000` (30 days)              | chain lifetime, sliding at rotation |
-| `remember.rotation_grace` | `30`                             | race window; 0 disables it          |
-| `remember.store_file`     | `data/auth/remember-tokens.json` | static-first storage path           |
+| Key                       | Default                          | Meaning                           |
+|---------------------------|----------------------------------|-----------------------------------|
+| `remember.enabled`        | `true`                           | master switch; hides the checkbox |
+| `remember.lifetime`       | `2592000` (30 days)              | lifetime, sliding at rotation     |
+| `remember.rotation_grace` | `30`                             | race window; 0 disables it        |
+| `remember.store_file`     | `data/auth/remember-tokens.json` | static-first storage path         |
 
 Chain expiry slides forward at every rotation, so a chain in active use
 never dies of old age. That matches the proven persistent-login expectation,

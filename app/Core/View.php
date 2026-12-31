@@ -75,6 +75,18 @@ final class View
      */
     public function renderPartial(string $template, array $data = []): string
     {
+        // A template name is an internal path segment, but content frontmatter
+        // selects it — and frontmatter is data, not code. Names carrying dots
+        // or other characters are traversal input, never legitimate templates:
+        // they take the missing-template path, which degrades pages/ templates
+        // to the standard one instead of executing whatever PHP file the
+        // traversal reaches.
+        if (!preg_match('/^[a-z0-9][a-z0-9\/-]*$/', $template)) {
+            // Content-selected templates degrade to the standard page one;
+            // names outside the content flow are internal caller bugs and
+            // take the loud missing-template failure instead.
+            $template = str_starts_with($template, 'pages/') ? 'pages/zz-invalid' : 'zz-invalid';
+        }
         $paths = [
             $this->appRoot . '/themes/' . $this->theme . '/views/' . $template . '.php',
             $this->appRoot . '/app/Views/' . $template . '.php',

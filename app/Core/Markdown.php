@@ -22,6 +22,12 @@ final class Markdown
      */
     public static function toHtml(string $markdown, ?callable $linkResolver = null): string
     {
+        // The inline code-span mechanism parks spans behind \x1a delimiter
+        // bytes; a source byte spelling that delimiter would collide with
+        // the restore pass and duplicate span content into unrelated text.
+        // The byte has no legitimate use in Markdown content, so it never
+        // reaches the renderer.
+        $markdown = str_replace("\x1a", '', $markdown);
         $html = [];
         $paragraph = [];
         $list = [];

@@ -1,0 +1,14 @@
+<p style="margin:0 0 16px 0;font-size:16px;font-weight:600;color:#0f172a">Hello {{user_name}},</p>
+<p style="margin:0 0 16px 0;line-height:1.65;color:#334155">Your account on {{site_name}} has been created.</p>
+{{#verification_url}}
+<p style="margin:0 0 16px 0;line-height:1.65;color:#334155">Before you can sign in, confirm your email address:</p>
+<div style="text-align:center;margin:24px 0 16px 0">
+    <a href="{{verification_url}}" style="display:inline-block;background:#2563eb;color:#ffffff;font-weight:600;font-size:15px;text-decoration:none;padding:12px 32px;border-radius:6px">Verify Email</a>
+</div>
+<p style="font-size:12px;color:#94a3b8;word-break:break-all;margin:0 0 16px 0;text-align:center">Or copy this link into your browser:<br><a href="{{verification_url}}" style="color:#64748b;text-decoration:underline">{{verification_url}}</a></p>
+<p style="margin:0 0 16px 0;line-height:1.65;color:#334155">The link expires in {{expires_hours}} hours.</p>
+{{/verification_url}}
+{{#login_url}}
+<p style="margin:0 0 16px 0;line-height:1.65;color:#334155">You can sign in here: <a href="{{login_url}}" style="color:#2563eb;text-decoration:underline">{{login_url}}</a></p>
+{{/login_url}}
+<p style="margin:0;line-height:1.65;color:#334155">If you did not create this account, you can ignore this message.</p>

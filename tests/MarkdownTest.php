@@ -137,5 +137,10 @@ ok(!str_contains($soft, '<br>'), 'a plain newline stays a soft wrap without a br
 $codeLiteral = Markdown::toHtml("`[link](/x)`");
 ok(str_contains($codeLiteral, '<code>[link](/x)</code>'), 'link markup inside inline code stays literal text');
 
+// The \x1a code-span delimiter byte is stripped from source: spelling it
+// literally must not collide with the restore pass and duplicate span content.
+$out = Markdown::toHtml("before `secret` after \x1a0\x1a end");
+ok(substr_count($out, 'secret') === 1, 'literal delimiter bytes cannot duplicate code-span content');
+
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

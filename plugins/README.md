@@ -6,7 +6,7 @@ neutral default presentation so its feature works and looks complete before
 any theme knows it exists. Plugins are optional and are never required for a
 static website.
 
-Five bundled plugins are the reference implementations. `breadcrumbs` is the
+Six bundled plugins are the reference implementations. `breadcrumbs` is the
 small complete example: one filter, one asset, no state. `contact` is the
 full example: a route with a controller, services, views, configuration, and
 private runtime state. `antispam` is the protection-service example: no routes
@@ -15,7 +15,9 @@ and no pages, a hook contract other plugins consume without coupling.
 contract with no schema and no bootstrap-time side effects. `auth` is the
 identity-service example: optional authentication, shared feature sessions,
 account provider filters, and route access integration without a database
-dependency.
+dependency. `email` is the delivery-service example: transactional mail
+behind the `email.send` contract with transport abstraction, a file-backed
+retry spool, and the shared transactional template inventory.
 
 ## Authoring principles
 
@@ -89,9 +91,11 @@ reference another plugin's classes or assume its presence unless the
 relationship is declared in its manifest — and even then, optional
 integration belongs behind hooks, not class references: fire a documented
 filter and accept the pass-through default when nothing listens. The bundled
-pair is the reference pattern: `contact` fires the `antispam.*` contract at
-its decision points and works unprotected when no antispam plugin answers;
-`antispam` implements the contract without knowing anything about contact.
+contracts are the reference pattern: `contact` fires the `antispam.*`
+contract at its decision points and works unprotected when no antispam
+plugin answers, and fires `email.send` for delivery and reports honestly
+when no email provider answers; `antispam` and `email` implement their
+contracts without knowing anything about contact.
 Core files never mention a plugin by name either — integration points are
 generic hooks, filters, and placeholders.
 
@@ -139,15 +143,15 @@ or erasing each other's state.
 
 Procedural helpers exposed to bootstraps, defined in `app/plugin-api.php`:
 
-| Function                                                  | Purpose                                |
-|-----------------------------------------------------------|----------------------------------------|
-| `pk_register_hook($hook, $callback)`                      | listen to an action event              |
-| `pk_do_hook($hook, $context)`                             | dispatch an action event               |
-| `pk_register_filter($hook, $callback)`                    | transform a filtered value             |
-| `pk_apply_filter($hook, $value, $context)`                | apply a filter chain                   |
-| `pk_register_plugin_route($plugin, $prefix, $definition)` | own a URL prefix                       |
-| `pk_plugin_asset_path($plugin, $path)`                    | internal route path for a plugin asset |
-| `pk_theme_asset_path($theme, $path)`                      | internal route path for a theme asset  |
+| Function                                                  | Purpose                       |
+|-----------------------------------------------------------|-------------------------------|
+| `pk_register_hook($hook, $callback)`                      | listen to an action event     |
+| `pk_do_hook($hook, $context)`                             | dispatch an action event      |
+| `pk_register_filter($hook, $callback)`                    | transform a filtered value    |
+| `pk_apply_filter($hook, $value, $context)`                | apply a filter chain          |
+| `pk_register_plugin_route($plugin, $prefix, $definition)` | own a URL prefix              |
+| `pk_plugin_asset_path($plugin, $path)`                    | route path for a plugin asset |
+| `pk_theme_asset_path($theme, $path)`                      | route path for a theme asset  |
 
 Filters receive `(value, context)` and return the modified value. Listeners
 receive `(context)` and return nothing. Context arrays carry what the hook
@@ -359,8 +363,9 @@ name.
 Private runtime state (spools, logs, throttle stores) belongs in private
 storage: `data/` by default or an explicitly configured private absolute
 path. It must never resolve inside `public_html`, including through a
-symlink. The contact plugin's `ContactPaths` guard is the reference boundary
-check.
+symlink. The auth plugin's `AuthPaths` guard is the reference boundary
+check; the email plugin's `EmailPaths` applies the same discipline to spool
+and outbox directories.
 
 ## Operational state
 
