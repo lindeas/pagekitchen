@@ -24,6 +24,10 @@
  *   php scripts/migrate.php --verify
  *   php scripts/migrate.php --baseline [--owner=<name>]
  *   php scripts/migrate.php --resolve <owner>/<file> --as applied|pending
+ *
+ * Apply is both install and upgrade: a database with no trace of an owner
+ * bootstraps from that owner's canonical schema and baselines its files,
+ * while anything with a footprint applies pending migration files in order.
  */
 
 // PAGEKITCHEN_ROOT overrides the default root for non-standard deployments
@@ -62,25 +66,30 @@ $connection->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 // Discover sources: core first, then every loaded plugin in load order.
 $sources = [];
 $coreMigrations = $root . '/database/migrations';
-if (is_dir($coreMigrations)) {
+$coreSchema = migrationSchemaPath($root . '/database/schema.sql', $connection);
+if (is_dir($coreMigrations) || $coreSchema !== null) {
     $sources[] = [
         'owner' => 'core',
         'dir' => $coreMigrations,
-        'schema' => migrationSchemaPath($root . '/database/schema.sql', $connection),
+        'schema' => $coreSchema,
     ];
 }
 foreach ($kernel->plugins()->loaded() as $name => $info) {
+    // Discovery keys on either artifact: the migrations directory or any
+    // canonical schema variant. An owner whose migration files were all
+    // pruned ships only its schema, and fresh databases still install it.
     $dir = $info['path'] . '/database/migrations';
-    if (is_dir($dir)) {
+    $schema = migrationSchemaPath($info['path'] . '/database/schema.sql', $connection);
+    if (is_dir($dir) || $schema !== null) {
         $sources[] = [
             'owner' => (string)$name,
             'dir' => $dir,
-            'schema' => migrationSchemaPath($info['path'] . '/database/schema.sql', $connection),
+            'schema' => $schema,
         ];
     }
 }
 if ($sources === []) {
-    fwrite(STDERR, "No migration sources found: neither core nor any enabled plugin ships a migrations directory.\n");
+    fwrite(STDERR, "No migration sources found: neither core nor any enabled plugin ships migrations or a canonical schema.\n");
     exit(1);
 }
 

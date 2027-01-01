@@ -1,9 +1,40 @@
 # Database migrations
 
-PageKitchen manages database schema through owner-scoped, ledger-backed SQL
-migration files. The design follows one rule above all: schema changes are
-files in the repository, applied in a controlled order, recorded in the
-database they ran against, and never re-applied.
+PageKitchen manages database schema through owner-scoped canonical schemas
+plus ledger-backed SQL migration files. The split of labor: the canonical
+schema installs fresh databases, migration files upgrade existing ones. The
+design follows one rule above all: schema changes are files in the
+repository, applied in a controlled order, recorded in the database they
+ran against, and never re-applied.
+
+## Install versus upgrade
+
+`--apply` decides per owner which path the database needs. When the owner
+ships a canonical schema and the database carries no trace of that owner —
+no ledger rows, none of the canonical tables — the schema installs directly
+and every migration file is baselined applied in the same run, because the
+canonical shape already includes their effects. Replaying history would be
+slower and strictly more fragile, so migration files never run on a fresh
+install. Discovery keys on either artifact — the migrations directory or a
+canonical schema — so an owner whose files were all pruned away still
+installs fresh databases, even when its migrations directory no longer
+exists at all.
+
+Anything with a footprint takes the upgrade path instead: files apply in
+order, one transaction each, exactly as the ledger contract describes. A
+partial footprint — some canonical tables, no ledger rows — is deliberately
+not a bootstrap candidate, because silently baselining over an unknown
+half-state would lie about what ran; the files and their guards report the
+honest situation instead.
+
+This split is what makes migration files prunable. A file's only purpose is
+upgrading databases that predate it, so once no install in the wild is old
+enough to need it, deleting it strands nobody: fresh installs never needed
+it, and every older install already carries it in its ledger. The pruning
+rule for maintainers: a migration may be deleted only when every deployment
+that could still upgrade from before it has already applied it — and the
+canonical schema must always carry its effects, because the schema is the
+install contract.
 
 ## Ownership
 
@@ -40,14 +71,15 @@ central migration directory for all owners. The trade-off:
   rows downstream.
 
 Either way, prune-ability comes from the install path, not the location:
-migrations become deletable only once fresh databases bootstrap from the
-canonical schema rather than from migration history.
+fresh databases bootstrap from canonical schemas, so migration files are
+pure upgrade diffs and pruning is a deletion decision, not a layout one.
 
-A plugin that ships migrations should also ship its canonical schema. The
-schema file documents the full intended shape and gates the `--verify` and
-`--baseline` operations. Driver variants are supported everywhere:
-`schema.mysql.sql` or `schema.sqlite.sql` win over a portable `schema.sql`
-when present.
+A plugin that ships migrations must also ship its canonical schema. The
+schema is the install path for fresh databases, documents the full intended
+shape, and gates the `--verify` and `--baseline` operations; an owner
+without one cannot bootstrap and its files are never prunable. Driver
+variants are supported everywhere: `schema.mysql.sql` or `schema.sqlite.sql`
+win over a portable `schema.sql` when present.
 
 ## File format
 
@@ -135,7 +167,9 @@ reconciled without a false-positive machine.
    when the drivers genuinely diverge (auto-increment columns and index
    creation are the usual reasons).
 2. Update the plugin's canonical schema file in the same change. The schema
-   is the intended final shape, not a copy of one migration.
+   is the intended final shape, not a copy of one migration — and it is the
+   install path, so a forgotten update means fresh installs miss the change
+   entirely while upgrades apply it.
 3. Run `php scripts/migrate.php --lint` and `--apply` against a scratch
    database, then `--verify`.
 4. Test hygiene: the plugin's test suite should apply the shipped files

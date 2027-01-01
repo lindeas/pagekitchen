@@ -46,7 +46,7 @@ $pdo = pk_test_mysql_connect_or_skip(pk_test_mysql_integration_config($root), 'l
 // Tables this test may create. Cleanup runs even on early failure and also
 // before the first assertion, so a previously interrupted run cannot poison
 // this one.
-$ownedTables = ['schema_migrations', 'users', 'migtest_portable', 'migtest_mysqlside', 'migtest_guarded_a', 'migtest_guarded_b'];
+$ownedTables = ['schema_migrations', 'users', 'user_remember_tokens', 'migtest_portable', 'migtest_mysqlside', 'migtest_guarded_a', 'migtest_guarded_b', 'migtest_boot'];
 $dropOwned = static function () use ($pdo, $ownedTables): void {
     foreach ($ownedTables as $table) {
         try {
@@ -126,12 +126,43 @@ foreach ($runner->status()['owners']['core']['files'] as $file) {
 }
 ok($states['2026-01-04-0000_guarded.sql'] === 'applied', 'retried file reaches applied state');
 
+// --- Canonical schema bootstrap on the live driver -------------------------------------
+
+// Bootstrap is driver-facing in two places sqlite never exercises: the
+// footprint check reads SHOW TABLES, and the install runs DDL that
+// implicit-commits. Both must hold on a live mysql connection.
+$bootDir = sys_get_temp_dir() . '/pk-mysql-boot-test-' . getmypid() . '-' . uniqid();
+pk_test_register_cleanup($bootDir);
+mkdir($bootDir, 0777, true);
+file_put_contents($bootDir . '/2026-01-01-0000_boot.sql', "-- boot\nCREATE TABLE IF NOT EXISTS migtest_boot (id INT UNSIGNED NOT NULL AUTO_INCREMENT, label VARCHAR(20) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB;\n");
+file_put_contents($bootDir . '/schema.sql', "-- canonical boot\nCREATE TABLE IF NOT EXISTS migtest_boot (id INT UNSIGNED NOT NULL AUTO_INCREMENT, label VARCHAR(20) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB;\n");
+$bootRunner = new MigrationRunner($pdo, [['owner' => 'boottest', 'dir' => $bootDir, 'schema' => $bootDir . '/schema.sql']]);
+$bootResult = $bootRunner->apply(static function (): void {
+});
+ok(in_array('boottest', $bootResult['bootstrapped'], true), 'a fresh owner bootstraps from its canonical schema on mysql');
+$tables = array_map('strval', $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) ?: []);
+ok(in_array('migtest_boot', $tables, true), 'the bootstrapped table exists on the live database');
+ok((int)$pdo->query("SELECT COUNT(*) FROM schema_migrations WHERE owner = 'boottest' AND state = 'applied'")->fetchColumn() === 1, 'the file is baselined applied on mysql');
+$bootAgain = $bootRunner->apply(static function (): void {
+});
+ok($bootAgain['bootstrapped'] === [] && $bootAgain['applied'] === 0, 'a second mysql apply after bootstrap is a no-op');
+// A post-bootstrap migration must flow through the file path here too.
+file_put_contents($bootDir . '/2026-01-02-0000_bootmore.sql', "-- bootmore\nALTER TABLE migtest_boot ADD COLUMN note TEXT NULL;\n");
+$bootThird = $bootRunner->apply(static function (): void {
+});
+ok($bootThird['bootstrapped'] === [] && $bootThird['applied'] === 1, 'post-bootstrap migration applies through the file path on mysql');
+$bootCols = array_map('strval', $pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'migtest_boot'")->fetchAll(PDO::FETCH_COLUMN) ?: []);
+ok(in_array('note', $bootCols, true), 'the post-bootstrap column reached the live table');
+
 // --- Shipped users-plugin schema on the live driver --------------------------------
 
 $usersDir = $root . '/plugins/users/database/migrations';
 $runner = new MigrationRunner($pdo, [
     ['owner' => 'core', 'dir' => $fixtureDir],
-    ['owner' => 'users', 'dir' => $usersDir, 'schema' => $root . '/plugins/users/database/schema.mysql.sql'],
+    // The schema key stays null because the migration files are the
+    // artifacts under test here — passing it would bootstrap instead of
+    // exercising their live DDL semantics on this driver.
+    ['owner' => 'users', 'dir' => $usersDir, 'schema' => null],
 ]);
 $applied = $runner->apply(static function (): void {
 });

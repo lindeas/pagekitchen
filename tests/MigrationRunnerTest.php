@@ -259,5 +259,122 @@ ok(isset($parsed['opts']) && $parsed['opts'] === ['id', 'name'], 'verifier parse
 $parsed = SchemaVerifier::parseSchema("CREATE TABLE t (id INTEGER, label VARCHAR(10) DEFAULT 'a,b', note TEXT);");
 ok(($parsed['t'] ?? null) === ['id', 'label', 'note'], 'verifier keeps commas inside string defaults together');
 
+// --- Canonical schema bootstrap: install versus upgrade -----------------------------
+
+// A fresh database — no ledger rows, no canonical tables — installs from the
+// canonical schema rather than replaying migration history, and the files
+// are baselined because the canonical shape already includes their effects.
+$dir = migTempDir('bootstrap');
+file_put_contents($dir . '/2026-01-01-0000_create_beta.sql', "-- beta\nCREATE TABLE IF NOT EXISTS beta (id INTEGER PRIMARY KEY, label VARCHAR(20) NOT NULL);\n");
+file_put_contents($dir . '/2026-01-02-0000_extend_beta.sql', "-- beta extra\nALTER TABLE beta ADD COLUMN note TEXT;\n");
+file_put_contents($dir . '/schema.sql', "-- canonical beta\nCREATE TABLE IF NOT EXISTS beta (id INTEGER PRIMARY KEY, label VARCHAR(20) NOT NULL, note TEXT);\n");
+$db = migDb();
+$runner = new MigrationRunner($db, [['owner' => 'core', 'dir' => $dir, 'schema' => $dir . '/schema.sql']]);
+$lines = [];
+$result = $runner->apply(static function (string $line) use (&$lines): void {
+    $lines[] = $line;
+});
+ok(in_array('core', $result['bootstrapped'], true), 'a fresh database bootstraps from the canonical schema');
+ok($result['applied'] === 0, 'no migration file runs on the bootstrap path');
+ok((int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='beta'")->fetchColumn() === 1, 'the canonical table exists after bootstrap');
+ok(in_array('note', array_map('strval', $db->query("SELECT name FROM pragma_table_info('beta')")->fetchAll(PDO::FETCH_COLUMN) ?: []), true), 'the canonical shape includes the latest migration effects');
+$rows = $db->query("SELECT state, COUNT(*) AS n FROM schema_migrations WHERE owner = 'core' GROUP BY state")->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+ok((int)($rows['applied'] ?? 0) === 2, 'bootstrap baselines every migration file applied');
+ok(implode("\n", array_map('strval', $lines)) !== '' && str_contains(implode("\n", array_map('strval', $lines)), 'canonical schema'), 'the run output reports the bootstrap');
+$second = $runner->apply(static function (): void {
+});
+ok($second['applied'] === 0 && $second['bootstrapped'] === [], 'a second apply after bootstrap is a full no-op');
+
+// Structural equivalence: a database built by replaying the files and one
+// installed from the canonical schema must end up the same shape. This is
+// the invariant that makes pruning safe.
+$migDb = migDb();
+$migRunner = new MigrationRunner($migDb, [['owner' => 'core', 'dir' => $dir]]);
+$migRunner->apply(static function (): void {
+});
+$shapeOf = static function (PDO $conn): array {
+    $shape = [];
+    foreach ($conn->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name") ?: [] as $row) {
+        $table = (string)$row['name'];
+        if ($table === 'schema_migrations') {
+            continue;
+        }
+        $cols = $conn->query("SELECT name FROM pragma_table_info('" . $table . "')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        sort($cols);
+        $shape[$table] = array_map('strval', $cols);
+    }
+    return $shape;
+};
+ok($shapeOf($db) === $shapeOf($migDb), 'schema-installed and migration-built databases are the same shape');
+
+// Upgrade continues normally after a bootstrap: a migration authored later
+// applies through the file path because the ledger rows exist.
+file_put_contents($dir . '/2026-01-03-0000_beta_gamma.sql', "-- gamma\nCREATE TABLE IF NOT EXISTS gamma (id INTEGER PRIMARY KEY);\n");
+$third = $runner->apply(static function (): void {
+});
+ok($third['bootstrapped'] === [] && $third['applied'] === 1, 'post-bootstrap migrations apply through the file path');
+ok((int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='gamma'")->fetchColumn() === 1, 'the post-bootstrap migration reached the database');
+
+// A partial footprint — some canonical tables, no ledger rows — is not a
+// fresh install: the bootstrap must not paper over it, the files answer.
+$dir = migTempDir('partial');
+file_put_contents($dir . '/2026-01-01-0000_create_delta.sql', "-- delta\nCREATE TABLE IF NOT EXISTS delta (id INTEGER PRIMARY KEY);\n");
+file_put_contents($dir . '/schema.sql', "-- canonical delta\nCREATE TABLE IF NOT EXISTS delta (id INTEGER PRIMARY KEY);\nCREATE TABLE IF NOT EXISTS epsilon (id INTEGER PRIMARY KEY);\n");
+$db = migDb();
+$db->exec('CREATE TABLE delta (id INTEGER PRIMARY KEY)');
+$runner = new MigrationRunner($db, [['owner' => 'core', 'dir' => $dir, 'schema' => $dir . '/schema.sql']]);
+$result = $runner->apply(static function (): void {
+});
+ok($result['bootstrapped'] === [], 'a partial footprint never bootstraps');
+ok($result['applied'] === 1, 'the file path answers for a partial footprint');
+
+// A broken canonical schema fails loudly, creates no ledger rows, and —
+// on a transactional-DDL driver — leaves no partial tables behind, so the
+// retry after a fix bootstraps cleanly instead of falling into the
+// half-state file path.
+$dir = migTempDir('brokenschema');
+file_put_contents($dir . '/2026-01-01-0000_create_theta.sql', "-- theta\nCREATE TABLE IF NOT EXISTS theta (id INTEGER PRIMARY KEY);\n");
+file_put_contents($dir . '/schema.sql', "-- broken canonical\nCREATE TABLE IF NOT EXISTS theta (id INTEGER PRIMARY KEY);\nINSERT INTO no_such_table VALUES (1);\n");
+$db = migDb();
+$runner = new MigrationRunner($db, [['owner' => 'core', 'dir' => $dir, 'schema' => $dir . '/schema.sql']]);
+$broken = null;
+try {
+    $runner->apply(static function (): void {
+    });
+} catch (RuntimeException $e) {
+    $broken = $e;
+}
+ok($broken instanceof RuntimeException && str_contains($broken->getMessage(), 'canonical schema install'), 'a broken canonical schema fails loudly');
+ok((int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='theta'")->fetchColumn() === 0, 'the failed bootstrap leaves no partial tables');
+ok((int)$db->query("SELECT COUNT(*) FROM schema_migrations WHERE owner = 'core'")->fetchColumn() === 0, 'the failed bootstrap leaves no ledger rows');
+file_put_contents($dir . '/schema.sql', "-- fixed canonical\nCREATE TABLE IF NOT EXISTS theta (id INTEGER PRIMARY KEY);\n");
+$retry = $runner->apply(static function (): void {
+});
+ok(in_array('core', $retry['bootstrapped'], true), 'the retry after a fix bootstraps cleanly');
+
+// An owner whose migration files were all pruned ships only its canonical
+// schema — the migrations directory may not even exist. Fresh databases
+// still install it, and there is nothing to baseline.
+$dir = migTempDir('pruned');
+file_put_contents($dir . '/schema.sql', "-- canonical iota\nCREATE TABLE IF NOT EXISTS iota (id INTEGER PRIMARY KEY);\n");
+$db = migDb();
+$runner = new MigrationRunner($db, [['owner' => 'core', 'dir' => $dir . '/migrations-does-not-exist', 'schema' => $dir . '/schema.sql']]);
+ok(isset($runner->sources()['core']), 'a schema-only owner registers without a migrations directory');
+ok($runner->files('core') === [], 'a schema-only owner lists no files');
+$result = $runner->apply(static function (): void {
+});
+ok(in_array('core', $result['bootstrapped'], true), 'a schema-only owner bootstraps fresh databases');
+ok((int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='iota'")->fetchColumn() === 1, 'the schema-only install reached the database');
+ok((int)$db->query("SELECT COUNT(*) FROM schema_migrations WHERE owner = 'core'")->fetchColumn() === 0, 'nothing is baselined when no files exist');
+
+// An owner without a canonical schema keeps the pure migration path.
+$dir = migTempDir('noschema');
+file_put_contents($dir . '/2026-01-01-0000_create_zeta.sql', "-- zeta\nCREATE TABLE IF NOT EXISTS zeta (id INTEGER PRIMARY KEY);\n");
+$db = migDb();
+$runner = new MigrationRunner($db, [['owner' => 'core', 'dir' => $dir]]);
+$result = $runner->apply(static function (): void {
+});
+ok($result['bootstrapped'] === [] && $result['applied'] === 1, 'schema-less owners stay on the migration path');
+
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

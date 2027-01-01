@@ -126,7 +126,11 @@ function migrateUsersSchema(Kernel $kernel): MigrationRunner
     $sources = [];
     foreach ($kernel->plugins()->loaded() as $name => $info) {
         if (is_dir($info['path'] . '/database/migrations')) {
-            $sources[] = ['owner' => (string)$name, 'dir' => $info['path'] . '/database/migrations', 'schema' => $info['path'] . '/database/schema.sqlite.sql'];
+            // The schema key stays null on purpose: this fixture must apply
+            // the shipped migration files, because they are the artifacts
+            // under test. Passing the schema would silently switch the
+            // fixture to the bootstrap path and the files would test nothing.
+            $sources[] = ['owner' => (string)$name, 'dir' => $info['path'] . '/database/migrations', 'schema' => null];
         }
     }
     $runner = new MigrationRunner($connection, $sources);
@@ -192,7 +196,7 @@ ok(in_array('users', $owners, true), 'migration ownership is scoped to the plugi
 
 $verifier = new SchemaVerifier($connection);
 $verify = $verifier->verify(dirname(__DIR__, 3) . '/plugins/users/database/schema.sqlite.sql');
-ok($verify['errors'] === [], 'canonical schema verifies against the migrated database');
+ok($verify['errors'] === [] && $verify['warnings'] === [], 'canonical schema verifies against the migrated database in both directions');
 // The verifier must also pass on the MySQL parse of the shipped schema even
 // though the fixture runs sqlite: parsing is driver-independent.
 $parsedMysql = SchemaVerifier::parseSchema((string)file_get_contents(dirname(__DIR__, 3) . '/plugins/users/database/schema.mysql.sql'));
@@ -579,7 +583,8 @@ exec(
     $cliOut,
     $cliCode
 );
-ok($cliCode === 0 && str_contains(implode("\n", $cliOut), 'users/2026'), 'migrate CLI discovers and applies plugin migrations');
+$cliText = implode("\n", $cliOut);
+ok($cliCode === 0 && str_contains($cliText, 'installing users from canonical schema'), 'migrate CLI bootstraps a fresh deployment from the canonical schema');
 $cliOut = [];
 exec(
     'PAGEKITCHEN_ROOT=' . escapeshellarg($cliRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/scripts/migrate.php') . ' --status 2>&1',

@@ -130,7 +130,7 @@ to simulate web-server state. Keep that simulation explicit in the test.
 | `HeadTest`                      | metadata, navigation, footer, license, social, and assets      |
 | `MarkdownTest`                  | formatting subset, escaping, unsafe URL handling               |
 | `MigrationMysqlIntegrationTest` | live DDL semantics, named locks, mysql variants                |
-| `MigrationRunnerTest`           | ledger lifecycle, driver variants, lint, verify, resolve       |
+| `MigrationRunnerTest`           | ledger, variants, lint, verify, resolve, schema bootstrap      |
 | `PluginAndViewTest`             | plugin capabilities, config merge, theme/plugin view fallback  |
 | `RoutingTest`                   | query mode, subdirectories, methods, redirects, headers        |
 | `SitemapGeneratorTest`          | published URL inventory and XML generation                     |

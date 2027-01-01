@@ -34,6 +34,18 @@ use RuntimeException;
  * The ledger itself is created lazily by ensureLedger(): it is tool
  * bookkeeping, not application schema, so it lives in no canonical schema
  * file and cannot apply itself through itself.
+ *
+ * Install versus upgrade: migration files are the upgrade path, never the
+ * install path. When an owner ships a canonical schema and the database
+ * carries no trace of that owner — no ledger rows, no canonical tables —
+ * apply() installs the schema directly and baselines every file applied,
+ * because the canonical shape already includes their effects. The owner
+ * files then exist only for databases that predate them, which is what
+ * makes them prunable: once no install in the wild is old enough to need a
+ * file, deleting it strands nobody, because fresh installs never needed it.
+ * A partial footprint — some canonical tables but no ledger rows — is not
+ * a fresh install and deliberately falls back to the file path, where the
+ * guards and the ledger states report the honest situation.
  */
 final class MigrationRunner
 {
@@ -70,14 +82,18 @@ final class MigrationRunner
         foreach ($sources as $source) {
             $owner = trim((string)($source['owner'] ?? ''));
             $dir = rtrim((string)($source['dir'] ?? ''), '/');
-            if ($owner === '' || !preg_match('/^[a-z0-9][a-z0-9-]*$/', $owner) || !is_dir($dir)) {
+            $schemaPath = $source['schema'] ?? null;
+            $schemaPath = is_string($schemaPath) && $schemaPath !== '' ? $schemaPath : null;
+            // The migrations directory may be absent entirely: an owner
+            // whose files were all pruned ships only its canonical schema,
+            // and fresh databases still install through it.
+            if ($owner === '' || !preg_match('/^[a-z0-9][a-z0-9-]*$/', $owner) || (!is_dir($dir) && $schemaPath === null)) {
                 continue;
             }
-            $schema = $source['schema'] ?? null;
             $this->sources[$owner] = [
                 'owner' => $owner,
                 'dir' => $dir,
-                'schema' => is_string($schema) && $schema !== '' ? $schema : null,
+                'schema' => $schemaPath,
             ];
         }
         $this->driver = (string)$this->db->getAttribute(PDO::ATTR_DRIVER_NAME);
@@ -157,6 +173,9 @@ final class MigrationRunner
             return [];
         }
         $out = [];
+        if (!is_dir($source['dir'])) {
+            return [];
+        }
         foreach (scandir($source['dir']) ?: [] as $entry) {
             if (!preg_match(self::FILENAME_RE, $entry, $m)) {
                 continue;
@@ -217,17 +236,26 @@ final class MigrationRunner
     }
 
     /**
-     * Apply every pending file in order, optionally restricted to one owner.
-     * A failed or interrupted file stops the run: later files must never
-     * apply on top of a gap, because order is the contract.
+     * Install or upgrade every owner, optionally restricted to one. An owner
+     * with no footprint installs from its canonical schema and baselines its
+     * files; anything else applies pending files in order. A failed or
+     * interrupted file stops the run: later files must never apply on top
+     * of a gap, because order is the contract. Returns the count of files
+     * applied and the list of owners that bootstrapped.
+     *
+     * @return array{applied: int, bootstrapped: array<int, string>}
      */
     public function apply(callable $emit, ?string $onlyOwner = null): array
     {
         $this->ensureLedger();
         $applied = 0;
+        $bootstrapped = [];
         foreach ($this->sources as $owner => $source) {
             if ($onlyOwner !== null && $owner !== $onlyOwner) {
                 continue;
+            }
+            if ($this->bootstrapFromSchema($owner, $source, $emit)) {
+                $bootstrapped[] = $owner;
             }
             foreach ($this->files($owner) as $file) {
                 $row = $this->ledgerRow($owner, $file['file']);
@@ -243,7 +271,68 @@ final class MigrationRunner
                 $applied++;
             }
         }
-        return ['applied' => $applied];
+        return ['applied' => $applied, 'bootstrapped' => $bootstrapped];
+    }
+
+    /**
+     * Install one owner directly from its canonical schema when the database
+     * carries no trace of it, then baseline its files applied. Returns false
+     * whenever the owner is not a fresh install — the upgrade path through
+     * the files is the honest answer for anything with a footprint.
+     */
+    private function bootstrapFromSchema(string $owner, array $source, callable $emit): bool
+    {
+        $schema = $source['schema'] ?? null;
+        if (!is_string($schema) || !is_file($schema)) {
+            return false;
+        }
+        $stmt = $this->db->prepare('SELECT COUNT(*) FROM schema_migrations WHERE owner = ?');
+        $stmt->execute([$owner]);
+        if ((int)$stmt->fetchColumn() > 0) {
+            return false;
+        }
+        $canonical = SchemaVerifier::parseSchema((string)file_get_contents($schema));
+        if ($canonical === []) {
+            return false;
+        }
+        $live = $this->liveTableNames();
+        foreach (array_keys($canonical) as $table) {
+            if (in_array((string)$table, $live, true)) {
+                return false;
+            }
+        }
+        $statements = self::splitStatements((string)file_get_contents($schema), $terminated);
+        if ($statements === []) {
+            return false;
+        }
+        $emit("installing {$owner} from canonical schema (" . count($statements) . ' statements)');
+        try {
+            $this->db->beginTransaction();
+            foreach ($statements as $statement) {
+                if (preg_match('/^\s*USE\b/i', $statement)) {
+                    continue;
+                }
+                $this->db->exec($statement);
+            }
+            if ($this->db->inTransaction()) {
+                $this->db->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw new RuntimeException(
+                "canonical schema install for {$owner} failed: " . $e->getMessage()
+                . ' — inspect the database and drop any partial tables before retrying',
+                0,
+                $e
+            );
+        }
+        // The canonical shape already includes every file's effects, so the
+        // files are applied by construction; baselines record exactly that.
+        $marked = $this->markAllApplied($owner);
+        $emit("installed  {$owner} from canonical schema, baselined {$marked['marked']} file(s)");
+        return true;
     }
 
     private function applyFile(string $owner, array $file, callable $emit): void
