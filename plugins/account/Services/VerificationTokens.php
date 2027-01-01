@@ -12,8 +12,13 @@ use PDO;
  * hash, so a database leak does not hand an attacker usable verification
  * links. Consumption is an atomic compare-and-swap — the row updates only
  * while it is still unused — so two simultaneous clicks of the same link
- * cannot both succeed, and expiry is judged at consumption time rather than
- * by cleanup timing. Expired rows are pruned opportunistically on write.
+ * cannot both succeed, and expiry is judged at consumption time rather
+ * than by cleanup timing. Rows are permanent records, never pruned: the
+ * table is the only durable record of whether an account was ever
+ * self-registered and whether its address was ever proven, and the
+ * suspension guard depends on both distinctions surviving indefinitely.
+ * Garbage collection of accounts that never verify belongs to the account
+ * lifecycle, not to the token store.
  *
  * The table is plugin-owned and created by the plugin's migrations; when it
  * is missing the flow degrades to "verification impossible" rather than
@@ -31,7 +36,10 @@ final class VerificationTokens
      * Issue a new token for one account and return the plaintext value for
      * the verification link. Any earlier unused tokens for the account are
      * invalidated first: a re-registration or resend must not leave two live
-     * links that both work.
+     * links that both work. Rows are never pruned away entirely — the
+     * presence of at least one row is what distinguishes a self-registered
+     * account from an operator-provisioned one, and the suspension guard
+     * reads exactly that distinction.
      */
     public function issue(string $accountId, string $email): string
     {
@@ -39,8 +47,6 @@ final class VerificationTokens
         $now = $this->now();
         $this->db->prepare('DELETE FROM account_email_verifications WHERE account_id = ? AND used = 0')
             ->execute([(int)$accountId]);
-        $this->db->prepare('DELETE FROM account_email_verifications WHERE expires_at < ?')
-            ->execute([$now]);
         $this->db->prepare(
             'INSERT INTO account_email_verifications (account_id, token_hash, email, created_at, expires_at, used)'
             . ' VALUES (?, ?, ?, ?, ?, 0)'

@@ -101,8 +101,23 @@ final class Registration
         if (!is_array($mailProbe) || ($mailProbe['status'] ?? 'unavailable') === 'unavailable') {
             return null;
         }
+        // The plugin's own token table is the third hard dependency, and the
+        // users probe cannot see it: a deployment whose operator migrated the
+        // provider but not yet this plugin is mid-setup, not broken, so it
+        // degrades to the same clean unavailability instead of a fatal page.
+        // The probe is a no-row select because both supported drivers parse
+        // it identically and it throws exactly when the table is missing.
+        try {
+            $connection->query('SELECT 1 FROM account_email_verifications WHERE 1 = 0');
+        } catch (\Throwable) {
+            return null;
+        }
         $config = (array)$kernel->config()->get('account', []);
-        return new self($kernel, $connection, is_array($config['register'] ?? null) ? $config['register'] : []);
+        // Shared policy keys live at the plugin root so every self-service
+        // flow enforces one password policy; the register subarray carries
+        // only registration-specific behavior.
+        $register = is_array($config['register'] ?? null) ? $config['register'] : [];
+        return new self($kernel, $connection, array_merge($config, $register));
     }
 
     public function tokens(): VerificationTokens
@@ -235,15 +250,34 @@ final class Registration
         return is_array($account) ? $account : [];
     }
 
-    /** An account is pending verification while inactive with no completed verification on record. */
-    private function isPendingVerification(array $account): bool
+    /**
+     * An account is pending verification while inactive with no completed
+     * verification on record. Public because the definition is shared: the
+     * password reset flow answers requests for pending accounts with a
+     * fresh verification link rather than a reset, so activation stays
+     * single-path and "verified" always means the same thing.
+     */
+    public function isPendingVerification(array $account): bool
     {
         if (($account['active'] ?? false) === true) {
             return false;
         }
-        $stmt = $this->db->prepare('SELECT COUNT(*) FROM account_email_verifications WHERE account_id = ? AND used = 1');
+        // Two distinctions decide, and both live in the verification table
+        // because it is the only durable record of the account's origin.
+        // An inactive account with a consumed row was verified once and then
+        // deactivated — an operator suspension, never a pending signup. An
+        // inactive account with no rows at all was never self-registered —
+        // operator provisioning creates accounts directly — so it is
+        // established as well, and re-registering its address must not
+        // overwrite its credentials either. Only an inactive account whose
+        // rows are all unconsumed is genuinely pending.
+        $stmt = $this->db->prepare('SELECT COUNT(*) AS rows_total, COALESCE(SUM(used), 0) AS rows_used FROM account_email_verifications WHERE account_id = ?');
         $stmt->execute([(int)$account['id']]);
-        return (int)$stmt->fetchColumn() === 0;
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return false;
+        }
+        return (int)$row['rows_total'] > 0 && (int)$row['rows_used'] === 0;
     }
 
     private function createPending(string $email, string $hash, string $ip, string $chosenUsername = ''): array
@@ -282,6 +316,18 @@ final class Registration
             'email' => $email,
         ]);
         return ['outcome' => 'created', 'account_id' => (string)$account['id']];
+    }
+
+    /**
+     * Send a fresh verification link for a pending account. Public because
+     * the password reset flow reuses it: a reset request for an unverified
+     * account means the owner is still proving control of the address, so
+     * the helpful answer is the verification link, not a password reset
+     * they could not use.
+     */
+    public function resendVerification(array $account, string $email, string $ip): void
+    {
+        $this->sendVerification((string)$account['id'], $email, (string)($account['display_name'] ?? ''), $ip);
     }
 
     /** Issue a fresh token and send the verification mail through the email contract. */

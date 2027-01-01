@@ -47,7 +47,7 @@ final class RegisterController
 
     private function show(): Response
     {
-        $flash = RegisterFlash::consume($this->kernel->session());
+        $flash = RegisterFlash::consume($this->kernel->session(), 'register');
         return $this->renderForm(200, $flash['type'], $flash['message'], [], ['email' => '']);
     }
 
@@ -154,7 +154,12 @@ final class RegisterController
     private function verify(): Response
     {
         $registration = Registration::forKernel($this->kernel);
-        if ($registration === null || !$this->enabled()) {
+        // Completion is deliberately independent of the enabled switch: it
+        // gates new registrations, not proofs already issued. The token is
+        // the authorization, and a pending account has no other activation
+        // path — gating completion would brick it permanently and invisibly
+        // the moment an operator toggles registration off.
+        if ($registration === null) {
             return $this->renderUnavailable();
         }
         $token = trim((string)($this->kernel->request()?->query['token'] ?? ''));
@@ -173,7 +178,7 @@ final class RegisterController
 
     private function uniformSuccess(): Response
     {
-        RegisterFlash::set($this->kernel->session(), 'success', self::UNIFORM_MESSAGE);
+        RegisterFlash::set($this->kernel->session(), 'register', 'success', self::UNIFORM_MESSAGE);
         return new Response('', 303, ['Location' => $this->kernel->urlFor('register')] + $this->kernel->securityHeaders());
     }
 
@@ -208,9 +213,8 @@ final class RegisterController
         }
 
         $registration = Registration::forKernel($this->kernel);
-        $registerConfig = is_array(((array)$this->kernel->config()->get('account', []))['register'] ?? null)
-            ? ((array)$this->kernel->config()->get('account', []))['register']
-            : [];
+        $accountConfig = (array)$this->kernel->config()->get('account', []);
+        $registerConfig = is_array($accountConfig['register'] ?? null) ? $accountConfig['register'] : [];
         $content = $this->kernel->view()->renderPlugin('account', 'register', [
             'notice' => $notice,
             'notice_type' => $noticeType,
@@ -221,7 +225,8 @@ final class RegisterController
             'username_min_length' => max(1, (int)($registerConfig['username_min_length'] ?? 3)),
             'terms_url' => $registration?->termsUrl() ?? '',
             'csrf_token' => RegisterCsrf::token($this->kernel->session()),
-            'password_min_length' => max(1, (int)($registerConfig['password_min_length'] ?? 12)),
+            'password_min_length' => max(1, (int)($accountConfig['password_min_length'] ?? 12)),
+            'password_max_length' => max(1, (int)($accountConfig['password_max_length'] ?? 1024)),
             'extension_fields' => $slots['fields'],
             'extension_controls' => $slots['controls'],
             'extension_links' => $slots['links'],

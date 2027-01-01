@@ -114,6 +114,7 @@ to simulate web-server state. Keep that simulation explicit in the test.
 
 | File                            | Verifies                                                       |
 |---------------------------------|----------------------------------------------------------------|
+| `AccountPluginTest`             | registration, verification, reset, non-enumeration, throttling |
 | `AntispamPluginTest`            | tokens, throttle, scorer, quarantine, captcha, login adapters  |
 | `AssetServingTest`              | routed assets, traversal and source protection                 |
 | `AuthPluginTest`                | login, throttling, remember-me, step-up, ip policy, captcha    |

@@ -9,6 +9,15 @@
  * needs changing.
  */
 return [
+    // Password policy shared by every self-service credential flow —
+    // registration and reset enforce the same rules, because they protect
+    // the same accounts. The minimum matches the operator provisioning tool
+    // so all account creation paths enforce the same floor; the maximum is
+    // a denial-of-service bound on the hashing cost, not a user-facing
+    // restriction.
+    'password_min_length' => 12,
+    'password_max_length' => 1024,
+
     'register' => [
         // Master switch for public self-service registration. When false the
         // route renders a clean unavailable notice instead of the form.
@@ -22,13 +31,6 @@ return [
         // seconds. 24 hours gives a slow mailbox time without keeping the
         // attack window open long.
         'token_ttl' => 86400,
-
-        // Password policy for self-service accounts. The minimum matches the
-        // operator provisioning tool so all account creation paths enforce
-        // the same floor; the maximum is a denial-of-service bound on the
-        // hashing cost, not a user-facing restriction.
-        'password_min_length' => 12,
-        'password_max_length' => 1024,
 
         // How accounts get their username. 'auto' derives one from the email
         // address and the visitor never sees the question; 'choose' adds a
@@ -62,5 +64,29 @@ return [
         'throttle_window' => 3600,
         'throttle_max_entries' => 1000,
         'throttle_file' => 'data/account/register-attempts.json',
+    ],
+
+    'reset' => [
+        // Master switch for password reset. Independent of registration:
+        // operator-provisioned accounts need recovery even on sites that
+        // never open public registration. When false the routes render a
+        // clean unavailable notice.
+        'enabled' => true,
+
+        // Reset tokens are single-use and expire after this many seconds.
+        // One hour is short because the link is the whole proof of address
+        // control — unlike verification, no account activation rides on it
+        // arriving within a workday.
+        'token_ttl' => 3600,
+
+        // Reset requests are throttled per source address and in aggregate,
+        // with a store separate from registration so the two flows never
+        // share one budget. Setting a limit to zero disables only that
+        // budget.
+        'throttle_attempts' => 5,
+        'throttle_global_attempts' => 100,
+        'throttle_window' => 3600,
+        'throttle_max_entries' => 1000,
+        'throttle_file' => 'data/account/reset-attempts.json',
     ],
 ];

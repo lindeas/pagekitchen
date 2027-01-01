@@ -1,10 +1,13 @@
 {
   "name": "account",
   "version": "1.0.0",
-  "description": "Self-service public account lifecycle: registration with email verification, and the home of later reset, profile, and lifecycle flows",
+  "description": "Self-service public account lifecycle: registration with email verification and password reset, and the home of later profile and lifecycle flows",
   "requires": {
     "database": true,
     "auth": false,
-    "plugins": ["database", "users"]
+    "plugins": [
+      "database",
+      "users"
+    ]
   }
 }

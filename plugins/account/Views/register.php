@@ -18,12 +18,12 @@
         <p class="field-error"><?= htmlspecialchars($errors['username'], ENT_QUOTES, 'UTF-8') ?></p>
 <?php endif; ?>
 <?php endif; ?>
-        <label for="register-password">Password <input type="password" id="register-password" name="password" required maxlength="1024" autocomplete="new-password"></label>
+        <label for="register-password">Password <input type="password" id="register-password" name="password" required maxlength="<?= (int)($password_max_length ?? 1024) ?>" autocomplete="new-password"></label>
         <p class="field-hint">At least <?= (int)($password_min_length ?? 12) ?> characters.</p>
 <?php if (isset($errors['password'])): ?>
         <p class="field-error"><?= htmlspecialchars($errors['password'], ENT_QUOTES, 'UTF-8') ?></p>
 <?php endif; ?>
-        <label for="register-confirm">Confirm password <input type="password" id="register-confirm" name="confirm_password" required maxlength="1024" autocomplete="new-password"></label>
+        <label for="register-confirm">Confirm password <input type="password" id="register-confirm" name="confirm_password" required maxlength="<?= (int)($password_max_length ?? 1024) ?>" autocomplete="new-password"></label>
 <?php if (isset($errors['confirm_password'])): ?>
         <p class="field-error"><?= htmlspecialchars($errors['confirm_password'], ENT_QUOTES, 'UTF-8') ?></p>
 <?php endif; ?>

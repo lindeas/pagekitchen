@@ -24,6 +24,25 @@ dependency in `plugin.json` and a target table the other plugin documents as
 stable schema API; anything looser would couple plugins to each other's
 internal shape.
 
+## Pending decision: migration file location
+
+Upgrade migrations currently live beside their owners, inside each plugin's
+`database/migrations/` directory. The alternative under consideration is one
+central migration directory for all owners. The trade-off:
+
+- Owner-scoped storage keeps plugins as portable self-contained folders. A
+  downstream product syncs a plugin wholesale, a product that does not use a
+  plugin carries none of its debris, and pruning old files is one deletion
+  either way.
+- Central storage gives one place to survey and prune, at the cost of
+  fragmenting plugin ownership: sync tooling would merge per-plugin fragments
+  into shared core-owned paths, and a pruned central directory could orphan
+  rows downstream.
+
+Either way, prune-ability comes from the install path, not the location:
+migrations become deletable only once fresh databases bootstrap from the
+canonical schema rather than from migration history.
+
 A plugin that ships migrations should also ship its canonical schema. The
 schema file documents the full intended shape and gates the `--verify` and
 `--baseline` operations. Driver variants are supported everywhere:

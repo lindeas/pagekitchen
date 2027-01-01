@@ -4,6 +4,7 @@
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 use PageKitchen\Plugins\Account\Controllers\RegisterController;
+use PageKitchen\Plugins\Account\Controllers\ResetController;
 
 /**
  * Account plugin bootstrap.
@@ -50,6 +51,26 @@ use PageKitchen\Plugins\Account\Controllers\RegisterController;
  *
  *   account.register.verified — action: an email verification completed and
  *       the account activated. context: kernel, account_id, email
+ *
+ *   account.reset.validate — filter: add extension validation errors to the
+ *       reset request. value: ['errors' => []]; context: kernel, request,
+ *       email, raw_post.
+ *
+ *   account.reset.completion.validate — filter: reject the new credential
+ *       (password quality, breach screening). Errors are input validation;
+ *       rejection never burns the reset link.
+ *
+ *   account.reset.form.fields / account.reset.form.controls /
+ *   account.reset.form.links — filters: trusted HTML slots on the reset
+ *       request form. account.reset.completion.form.fields / .controls /
+ *       .links are the completion form equivalents.
+ *
+ *   account.reset.requested — action: a reset mail went out for an
+ *       established account. context: kernel, account_id, email
+ *
+ *   account.reset.success — action: a reset completed and the credential
+ *       changed. context: kernel, account_id, email. Sessions and remember
+ *       chains revoke passively through the authentication fingerprint.
  */
 
 // A reachable registration form needs a visible entry point by default. An
@@ -98,3 +119,34 @@ pk_register_plugin_route('account', 'register', [
         return (new RegisterController($kernel))->handle($action);
     },
 ]);
+
+pk_register_plugin_route('account', 'password-reset', [
+    'methods' => ['GET', 'POST'],
+    'access' => 'public',
+    'dispatcher' => static function (string $action, array $context): Response {
+        $kernel = $context['kernel'] ?? null;
+        if (!$kernel instanceof Kernel) {
+            return new Response('Account plugin context is unavailable', 500);
+        }
+        return (new ResetController($kernel))->handle($action);
+    },
+]);
+
+// The recovery entry point belongs on the login page, which is where a
+// locked-out visitor looks for it. The login form's documented link slot
+// carries it: trusted plugin markup, outside the form, never rendered on
+// the authenticated session page — exactly the visibility rule recovery
+// needs, since a signed-in visitor has no use for a reset link.
+pk_register_filter('auth.login.form.links', static function (string $html, array $context): string {
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('account') !== true) {
+        return $html;
+    }
+    $config = (array)$kernel->config()->get('account', []);
+    $reset = is_array($config['reset'] ?? null) ? $config['reset'] : [];
+    if ((bool)($reset['enabled'] ?? true) !== true) {
+        return $html;
+    }
+    $url = htmlspecialchars($kernel->urlFor('password-reset'), ENT_QUOTES, 'UTF-8');
+    return $html . '<p class="account-recovery-link"><a href="' . $url . '">Forgot your password?</a></p>';
+});

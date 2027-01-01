@@ -4,9 +4,11 @@
 namespace PageKitchen\Plugins\Account\Services;
 
 /**
- * File-backed registration attempt throttle.
+ * File-backed attempt throttle for the public self-service flows.
  *
- * Public account creation needs a cost even where no antispam plugin listens.
+ * Registration and password reset each keep their own store file and
+ * budget, but share this machinery. Public account endpoints need a cost
+ * even where no antispam plugin listens.
  * Every attempt is recorded inside the same locked read-modify-write cycle
  * that judges it, so parallel requests cannot all pass a separate check
  * before any of them is counted. Two budgets apply: aggregate source address
