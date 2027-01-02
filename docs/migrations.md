@@ -55,24 +55,29 @@ dependency in `plugin.json` and a target table the other plugin documents as
 stable schema API; anything looser would couple plugins to each other's
 internal shape.
 
-## Pending decision: migration file location
+## Decision: migration files stay owner-scoped
 
-Upgrade migrations currently live beside their owners, inside each plugin's
-`database/migrations/` directory. The alternative under consideration is one
-central migration directory for all owners. The trade-off:
+Upgrade migrations live beside their owners, inside each plugin's
+`database/migrations/` directory — settled, not provisional. The central
+alternative was considered and rejected, and the deciding evidence is what
+the install path already solved: the only operational advantage a central
+directory offered was one place to survey and prune, but pruning is
+inherently per-owner — a file becomes deletable when no deployment is old
+enough to need *that owner's* upgrade — so the survey is a directory
+listing either way, and deletion is one removal either way.
 
-- Owner-scoped storage keeps plugins as portable self-contained folders. A
-  downstream product syncs a plugin wholesale, a product that does not use a
-  plugin carries none of its debris, and pruning old files is one deletion
-  either way.
-- Central storage gives one place to survey and prune, at the cost of
-  fragmenting plugin ownership: sync tooling would merge per-plugin fragments
-  into shared core-owned paths, and a pruned central directory could orphan
-  rows downstream.
+Against that thin advantage the central layout carried structural costs
+this architecture does not tolerate. Plugins are portable self-contained
+folders: a downstream product syncs a plugin wholesale, and a product that
+does not use a plugin carries none of its debris. Central storage fragments
+exactly that ownership — sync tooling would merge per-plugin fragments into
+shared core-owned paths, a product deleting a plugin would orphan its
+migration history in a directory it does not control, and the core tree
+would accumulate debris for plugins it never shipped.
 
-Either way, prune-ability comes from the install path, not the location:
-fresh databases bootstrap from canonical schemas, so migration files are
-pure upgrade diffs and pruning is a deletion decision, not a layout one.
+Revisit: only if plugins stop being portable across downstream products
+does this decision need re-examination, because portability is the premise
+the cost analysis stands on.
 
 A plugin that ships migrations must also ship its canonical schema. The
 schema is the install path for fresh databases, documents the full intended
