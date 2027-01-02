@@ -306,6 +306,72 @@ ok(count($list) === 2 && $list[0]['username'] === 'admin', 'listing orders by id
 $public = UserStore::publicAccount($list[0]);
 ok(!array_key_exists('password_hash', $public) && !array_key_exists('fingerprint', $public), 'public accounts strip secrets');
 
+// --- The last-administrator demotion guard -------------------------------------------------
+
+// The store refuses to demote the last active administrator no matter which
+// surface asks, because a site with zero active administrators cannot be
+// administered through any interface. The fixture administrator is the only
+// one at this point, so every mutation below must restore the roles it moves.
+$exception = null;
+try {
+    $store->setRoles($created['id'], []);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::LAST_ADMIN, 'demoting the only active administrator is refused');
+ok(($store->findById($created['id'])['roles'] ?? null) === ['admin'], 'a refused demotion leaves the roles untouched');
+
+$guard = $store->create(['username' => 'guardadmin', 'password_hash' => 'x', 'roles' => ['admin']]);
+$store->setRoles($created['id'], []);
+ok(($store->findById($created['id'])['roles'] ?? null) === [], 'demotion succeeds while another active administrator exists');
+$store->setRoles($created['id'], ['admin']);
+ok(($store->findById($created['id'])['roles'] ?? null) === ['admin'], 'the administrator role is restorable after demotion');
+
+// Inactive administrators do not count: a suspended account cannot run the
+// site, so it must not shield the last active one either.
+$store->setActive($guard['id'], false);
+$exception = null;
+try {
+    $store->setRoles($created['id'], []);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::LAST_ADMIN, 'an inactive administrator does not count as another administrator');
+
+// The emergency path in the other direction: a suspended administrator can
+// always be demoted, because the guard only protects active accounts. The
+// pin only discriminates when zero active administrators remain, so the
+// sequence first arranges exactly that state: a second administrator
+// unlocks the fixture demotion, and suspending the second empties the
+// active count.
+$guardTwo = $store->create(['username' => 'guardtwo', 'password_hash' => 'x', 'roles' => ['admin']]);
+$store->setRoles($created['id'], []);
+$store->setActive($guardTwo['id'], false);
+// Caught rather than crashing the suite: a regression that extends the
+// guard to inactive accounts must fail this pin, not the whole file.
+$exception = null;
+try {
+    $store->setRoles($guard['id'], []);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception === null && ($store->findById($guard['id'])['roles'] ?? null) === [], 'an inactive administrator can always be demoted');
+$store->setRoles($created['id'], ['admin']);
+ok(($store->findById($created['id'])['roles'] ?? null) === ['admin'], 'the fixture administrator is restored for downstream pins');
+
+// Non-administrator role edits never trip the guard.
+$store->setRoles($second['id'], ['author']);
+ok(($store->findById($second['id'])['roles'] ?? null) === ['author'], 'ordinary role replacement is unaffected by the guard');
+$store->setRoles($second['id'], ['editor', 'author']);
+
+// The guard fixture rows leave through direct SQL rather than the
+// anonymizing delete because downstream pins count rows, and an anonymized
+// row still counts. Fixture databases are throwaway; the deletion contract
+// itself is pinned in its own section below.
+$guardCleanup = new PDO('sqlite:' . $root . '/data/app.sqlite');
+$guardCleanup->prepare('DELETE FROM users WHERE username = ?')->execute(['guardadmin']);
+$guardCleanup->prepare('DELETE FROM users WHERE username = ?')->execute(['guardtwo']);
+
 // --- Authentication integration ------------------------------------------------------
 
 clearUsersAuthState();
@@ -649,6 +715,41 @@ ok($cliCode === 0, 'set-password resets an existing account password');
 $hashColumn = (new PDO('sqlite:' . $provisionRoot . '/data/app.sqlite'))->query("SELECT password_hash FROM users WHERE username = 'boss'")->fetchColumn();
 ok(is_string($hashColumn) && password_verify('recovered passphrase', $hashColumn), 'recovered password verifies against the stored hash');
 
+// promote and demote manage the administrator role on existing accounts,
+// with the store's last-administrator guard visible through the CLI.
+$cliOut = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/scripts/users.php') . ' demote --username=boss 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode !== 0 && str_contains(implode("\n", $cliOut), 'last active administrator'), 'demoting the only administrator refuses through the CLI');
+$bossRoles = (new PDO('sqlite:' . $provisionRoot . '/data/app.sqlite'))->query("SELECT roles FROM users WHERE username = 'boss'")->fetchColumn();
+ok(str_contains((string)$bossRoles, 'admin'), 'the refused CLI demotion leaves the roles untouched');
+
+$provisionConnection = new PDO('sqlite:' . $provisionRoot . '/data/app.sqlite');
+$provisionConnection->prepare('INSERT INTO users (username, email, password_hash, display_name, roles, active, created_at, updated_at) VALUES (?, NULL, ?, ?, ?, 1, ?, ?)')
+    ->execute(['worker', 'x', 'worker', json_encode([]), gmdate('Y-m-d H:i:s'), gmdate('Y-m-d H:i:s')]);
+$cliOut = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/scripts/users.php') . ' promote --username=worker 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode === 0, 'promote adds the administrator role through the CLI');
+$workerRoles = (string)(new PDO('sqlite:' . $provisionRoot . '/data/app.sqlite'))->query("SELECT roles FROM users WHERE username = 'worker'")->fetchColumn();
+ok(str_contains($workerRoles, 'admin'), 'the promoted account carries the administrator role');
+
+$cliOut = [];
+exec(
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/scripts/users.php') . ' demote --username=boss 2>&1',
+    $cliOut,
+    $cliCode
+);
+ok($cliCode === 0, 'demotion succeeds through the CLI once another administrator exists');
+$bossRoles = (string)(new PDO('sqlite:' . $provisionRoot . '/data/app.sqlite'))->query("SELECT roles FROM users WHERE username = 'boss'")->fetchColumn();
+ok(!str_contains($bossRoles, 'admin'), 'the demoted account no longer carries the administrator role');
+
 // Baseline adoption: with no schema applied it must refuse, because nothing
 // proves the database already matches. After applying and wiping the ledger
 // (the pre-ledger adoption scenario) it must mark files without re-running.
@@ -673,6 +774,94 @@ exec(
 ok($cliCode === 0 && str_contains(implode("\n", $cliOut), 'marked'), 'baseline adopts a matching pre-ledger database');
 $adoptedRows = (int)(new PDO('sqlite:' . $baselineRoot . '/data/app.sqlite'))->query("SELECT COUNT(*) FROM schema_migrations WHERE state = 'applied'")->fetchColumn();
 ok($adoptedRows >= 1, 'baseline ledger rows record the adoption as applied');
+
+// --- Deletion by anonymization -----------------------------------------------------------
+
+// Deletion erases in place: the row survives for referential integrity while
+// every personal field is wiped, because downstream data references account
+// ids and hard removal would orphan it.
+$deletee = $store->create([
+    'username' => 'deletee',
+    'password_hash' => password_hash('deletee pass phrase', PASSWORD_BCRYPT, ['cost' => 4]),
+    'email' => 'deletee@example.com',
+    'display_name' => 'Delete Me',
+]);
+$store->delete($deletee['id']);
+$erased = $store->findById($deletee['id']);
+ok($erased !== null, 'the row survives deletion');
+ok(str_starts_with((string)($erased['username'] ?? ''), 'deleted_user_'), 'the username is replaced by the placeholder');
+// The null-coalescing fallback cannot express this pin — a null email and a
+// missing key both collapse — so the key is read plainly: erased means present
+// and null.
+ok(array_key_exists('email', (array)($erased['data'] ?? [])) && $erased['data']['email'] === null, 'the email is erased');
+ok(($erased['active'] ?? true) === false, 'the erased account is inactive');
+ok(($erased['roles'] ?? ['x']) === [], 'the roles are erased');
+ok($erased['display_name'] === $erased['username'], 'the display name carries nothing personal anymore');
+ok(!password_verify('deletee pass phrase', (string)$erased['password_hash']), 'the original credential no longer verifies');
+ok($store->findByUsername('deletee') === null, 'the original username no longer resolves');
+ok($store->findByEmail('deletee@example.com') === null, 'the original email no longer resolves');
+
+// The freed email and the freed username both register again immediately.
+$reused = $store->create([
+    'username' => 'deletee',
+    'password_hash' => password_hash('fresh pass phrase', PASSWORD_BCRYPT, ['cost' => 4]),
+    'email' => 'deletee@example.com',
+]);
+ok(($reused['username'] ?? null) === 'deletee', 'the freed username and email register again after deletion');
+
+// Deleting an already-erased account reports not found: there is no account
+// left to delete, and a repeat must never scramble a second time.
+$exception = null;
+try {
+    $store->delete($deletee['id']);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::NOT_FOUND, 'deleting an already-erased account reports not found');
+
+// The placeholder prefix is reserved so a registered username can never
+// collide with an erasure.
+$exception = null;
+try {
+    $store->create(['username' => 'deleted_user_999', 'password_hash' => password_hash('x pass phrase', PASSWORD_BCRYPT, ['cost' => 4])]);
+} catch (UsersException $e) {
+    $exception = $e;
+}
+ok($exception?->errorCode() === UsersException::INVALID_USERNAME, 'the placeholder prefix is reserved at creation');
+
+// The contract filter carries the same erasure for loosely coupled consumers.
+$filtered = $store->create([
+    'username' => 'filterdeletee',
+    'password_hash' => password_hash('filter pass phrase', PASSWORD_BCRYPT, ['cost' => 4]),
+    'email' => 'filterdeletee@example.com',
+]);
+$deleteResult = pk_apply_filter('users.account.delete', null, ['kernel' => $kernel, 'id' => $filtered['id']]);
+ok(is_array($deleteResult) && ($deleteResult['ok'] ?? false) === true, 'the delete filter reports success');
+ok($store->findByUsername('filterdeletee') === null, 'the filter deletion erases the username');
+$passThrough = pk_apply_filter('users.account.delete', ['ok' => true], ['kernel' => $kernel, 'id' => '1']);
+ok(($passThrough['ok'] ?? false) === true && $store->findById('1') !== null && $store->findById('1')['username'] === 'admin', 'an existing answer passes through without acting');
+
+// Deletion revokes sessions through the fingerprint like every mutation.
+clearUsersAuthState();
+usersLogin($kernel, 'admin', $password);
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) !== null, 'session established before deletion');
+$store->delete($created['id']);
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) === null, 'deletion revokes the session at revalidation');
+clearUsersAuthState();
+
+// Deletion removes the account's remember chains outright — a deleted
+// account can never resume one again.
+$chainee = $store->create([
+    'username' => 'chainee',
+    'password_hash' => password_hash('chainee pass phrase', PASSWORD_BCRYPT, ['cost' => 4]),
+    'email' => 'chainee@example.com',
+]);
+$chainConnection = pk_apply_filter('database.connection', null, ['kernel' => $kernel]);
+$chainConnection->prepare('INSERT INTO user_remember_tokens (selector, account_id, validator_hash, rotated_at, fingerprint, created_at, expires_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    ->execute(['testselectorchainee', (int)$chainee['id'], str_repeat('a', 64), time(), str_repeat('b', 32), time(), time() + 3600, time()]);
+$store->delete($chainee['id']);
+$chainsLeft = (int)$chainConnection->query('SELECT COUNT(*) FROM user_remember_tokens WHERE account_id = ' . (int)$chainee['id'])->fetchColumn();
+ok($chainsLeft === 0, 'deletion removes the account remember chains');
 
 clearUsersAuthState();
 ob_end_flush();

@@ -186,6 +186,65 @@ pk_register_plugin_route('account', 'account', [
     },
 ]);
 
+// The reactivation confirmation is public because the visitor holding it is
+// not authenticated yet — the deferred login is precisely not a session.
+// Access control is the server-side pending state inside the controller.
+pk_register_plugin_route('account', 'reactivate', [
+    'methods' => ['GET', 'POST'],
+    'access' => 'public',
+    'dispatcher' => static function (string $action, array $context): Response {
+        $kernel = $context['kernel'] ?? null;
+        if (!$kernel instanceof Kernel) {
+            return new Response('Account plugin context is unavailable', 500);
+        }
+        return (new \PageKitchen\Plugins\Account\Controllers\ReactivateController($kernel))->handle($action);
+    },
+]);
+
+// The deactivated-account half of the approval chain. A correct password on
+// a deactivated account reaches this filter seeded rejected; supplying the
+// reactivation redirect turns the failure into a deferred flow. The pending
+// state is written here, server-side and session-bound, because the client
+// must never carry the proof that the password already matched. An inactive
+// account without this answer simply fails its sign-in exactly like a wrong
+// password, and an active account is none of this listener's business.
+pk_register_filter('auth.login.approve', static function (mixed $approval, array $context): mixed {
+    if (!is_array($approval)) {
+        return $approval;
+    }
+    $account = is_array($context['account'] ?? null) ? $context['account'] : [];
+    if (($account['active'] ?? true) !== false) {
+        return $approval;
+    }
+    // A redirect another listener already supplied wins: two deferred flows
+    // cannot both own the same login, and the first claim stands.
+    if (trim((string)($approval['redirect'] ?? '')) !== '') {
+        return $approval;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('account') !== true) {
+        return $approval;
+    }
+    $lifecycle = \PageKitchen\Plugins\Account\Services\Lifecycle::forKernel($kernel);
+    $accountId = is_string($account['id'] ?? null) ? $account['id'] : '';
+    // Inactive alone is never enough: never-verified registrations and
+    // operator suspensions are inactive too, and offering them self-service
+    // reactivation would defeat verification and suspension alike. Only a
+    // genuinely self-deactivated account — one whose newest lifecycle event
+    // is its deactivation — earns the confirmation offer.
+    if ($lifecycle === null || $accountId === '' || !$lifecycle->isDeactivated($accountId)) {
+        return $approval;
+    }
+    $config = (array)$kernel->config()->get('account', []);
+    $lifecycleConfig = is_array($config['lifecycle'] ?? null) ? $config['lifecycle'] : [];
+    if ((bool)($lifecycleConfig['enabled'] ?? true) !== true) {
+        return $approval;
+    }
+    $lifecycle->storePendingReactivation($accountId, (bool)($context['remember_me'] ?? false));
+    $approval['redirect'] = 'reactivate';
+    return $approval;
+});
+
 // The overview is the authenticated account home, and the authentication
 // layer owns the site's single identity menu entry: it points here when this
 // filter answers. The answer is conditional on the service probe, never just

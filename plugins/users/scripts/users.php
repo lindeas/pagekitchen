@@ -12,13 +12,17 @@
  *
  *   php plugins/users/scripts/users.php create-admin --username=<name> [--email=<email>]
  *   php plugins/users/scripts/users.php set-password --username=<name>
+ *   php plugins/users/scripts/users.php promote --username=<name>
+ *   php plugins/users/scripts/users.php demote --username=<name>
  *   php plugins/users/scripts/users.php list
  *
  * Passwords are never accepted as arguments because arguments land in shell
  * history and process listings; the tool prompts with echo disabled instead.
  * `create-admin` is the initial-administrator provisioning path: it creates
  * an active account carrying the administrator role documented in the
- * plugin README.
+ * plugin README. `promote` and `demote` add and remove that role on an
+ * existing account; demoting the last active administrator is refused
+ * because a site with zero active administrators cannot be administered.
  */
 
 // __DIR__ is <root>/plugins/users/scripts, so three levels up is the app root.
@@ -30,11 +34,6 @@ use PageKitchen\Core\Kernel;
 use PageKitchen\Plugins\Users\Services\UsersException;
 use PageKitchen\Plugins\Users\Services\UserStore;
 
-// The role that marks an administrator. Free-form strings by design, but one
-// documented constant keeps provisioning and route access configuration
-// pointed at the same value.
-const PK_USERS_ADMIN_ROLE = 'admin';
-
 $arguments = $argv;
 array_shift($arguments);
 $command = array_shift($arguments) ?? '';
@@ -45,10 +44,12 @@ foreach ($arguments as $argument) {
     }
 }
 
-if (!in_array($command, ['create-admin', 'set-password', 'list'], true)) {
+if (!in_array($command, ['create-admin', 'set-password', 'promote', 'demote', 'list'], true)) {
     echo "Usage:\n"
         . "  php plugins/users/scripts/users.php create-admin --username=<name> [--email=<email>]\n"
         . "  php plugins/users/scripts/users.php set-password --username=<name>\n"
+        . "  php plugins/users/scripts/users.php promote --username=<name>\n"
+        . "  php plugins/users/scripts/users.php demote --username=<name>\n"
         . "  php plugins/users/scripts/users.php list\n";
     exit($command === '' || $command === 'help' || $command === '--help' ? 0 : 1);
 }
@@ -140,24 +141,55 @@ if ($command === 'create-admin') {
             'username' => $username,
             'password_hash' => $hash,
             'email' => $email,
-            'roles' => [PK_USERS_ADMIN_ROLE],
+            'roles' => [UserStore::ADMIN_ROLE],
             'active' => true,
         ]);
     } catch (UsersException $e) {
         fwrite(STDERR, "Could not create the administrator: {$e->getMessage()}\n");
         exit(1);
     }
-    echo "Created administrator '{$account['username']}' with the " . PK_USERS_ADMIN_ROLE . " role.\n";
+    echo "Created administrator '{$account['username']}' with the " . UserStore::ADMIN_ROLE . " role.\n";
     exit(0);
 }
 
-// set-password is the account-recovery path: it needs no old password
-// because the operator running it already controls the database host.
 $account = $store->findByUsername($username);
 if ($account === null) {
     fwrite(STDERR, "No account named '{$username}'.\n");
     exit(1);
 }
+
+// promote and demote edit only the administrator role; any other roles the
+// account carries pass through untouched. The store itself refuses to demote
+// the last active administrator, so the refusal cannot be bypassed by a
+// future surface.
+if ($command === 'promote' || $command === 'demote') {
+    $roles = (array)$account['roles'];
+    $hasRole = in_array(UserStore::ADMIN_ROLE, $roles, true);
+    if ($command === 'promote' && $hasRole) {
+        echo "'{$account['username']}' already carries the " . UserStore::ADMIN_ROLE . " role.\n";
+        exit(0);
+    }
+    if ($command === 'demote' && !$hasRole) {
+        echo "'{$account['username']}' does not carry the " . UserStore::ADMIN_ROLE . " role.\n";
+        exit(0);
+    }
+    $roles = $command === 'promote'
+        ? array_merge($roles, [UserStore::ADMIN_ROLE])
+        : array_values(array_filter($roles, static fn(string $role): bool => $role !== UserStore::ADMIN_ROLE));
+    try {
+        $store->setRoles($account['id'], $roles);
+    } catch (UsersException $e) {
+        fwrite(STDERR, "Could not change the roles: {$e->getMessage()}\n");
+        exit(1);
+    }
+    echo $command === 'promote'
+        ? "'{$account['username']}' now carries the " . UserStore::ADMIN_ROLE . " role; existing sessions revoke at the next revalidation.\n"
+        : "The " . UserStore::ADMIN_ROLE . " role was removed from '{$account['username']}'; existing sessions revoke at the next revalidation.\n";
+    exit(0);
+}
+
+// set-password is the account-recovery path: it needs no old password
+// because the operator running it already controls the database host.
 $hash = pk_users_prompt_password();
 try {
     $store->setPasswordHash($account['id'], $hash);

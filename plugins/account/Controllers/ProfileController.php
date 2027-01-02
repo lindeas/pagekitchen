@@ -5,6 +5,7 @@ namespace PageKitchen\Plugins\Account\Controllers;
 
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
+use PageKitchen\Plugins\Account\Services\Lifecycle;
 use PageKitchen\Plugins\Account\Services\Profile;
 use PageKitchen\Plugins\Account\Services\RegisterCsrf;
 use PageKitchen\Plugins\Account\Services\RegisterFlash;
@@ -43,6 +44,9 @@ final class ProfileController
             'email' => $method === 'POST' ? $this->submitEmail() : $this->redirectOverview(),
             'email-confirm' => $this->emailConfirm($method),
             'sessions' => $method === 'POST' ? $this->submitSessions() : $this->redirectOverview(),
+            'lifecycle' => $method === 'POST' ? $this->kernel->notFoundResponse() : $this->lifecycle(),
+            'deactivate' => $method === 'POST' ? $this->submitDeactivation() : $this->redirectLifecycle(),
+            'delete' => $method === 'POST' ? $this->submitDeletion() : $this->redirectLifecycle(),
             default => $this->kernel->notFoundResponse(),
         };
     }
@@ -99,6 +103,7 @@ final class ProfileController
             'password_min_length' => max(1, (int)($config['password_min_length'] ?? 12)),
             'password_max_length' => max(1, (int)($config['password_max_length'] ?? 1024)),
             'extension_sections' => $sections,
+            'lifecycle_available' => $this->lifecycleEnabled() && Lifecycle::forKernel($this->kernel) !== null,
             // Signing out is session management, so the control belongs on
             // this page — but the form posts to the authentication layer's
             // own route with its own CSRF token, which only that layer may
@@ -378,6 +383,142 @@ final class ProfileController
         return new Response($body, 200, $this->kernel->securityHeaders());
     }
 
+    /**
+     * The lifecycle page: deactivation with its cooldown state and the
+     * deletion danger zone. Both sections authenticate twice like every
+     * sensitive form on this surface.
+     */
+    private function lifecycle(array $errors = [], string $section = '', int $status = 200): Response
+    {
+        $user = $this->currentUser();
+        $lifecycle = Lifecycle::forKernel($this->kernel);
+        if ($user === null) {
+            return new Response('', 303, ['Location' => $this->kernel->urlFor('login')] + $this->kernel->securityHeaders());
+        }
+        if ($lifecycle === null || !$this->enabled() || !$this->lifecycleEnabled()) {
+            return $this->renderPage('Account management unavailable', 'info', 'Account management is not available on this site.');
+        }
+        $state = $lifecycle->deactivationState((string)$user['id']);
+        $content = $this->kernel->view()->renderPlugin('account', 'lifecycle', [
+            'errors' => $errors,
+            'error_section' => $section,
+            'user' => $user,
+            'protected' => $lifecycle->isProtected($user),
+            'state' => $state,
+            'wait_text' => $state['wait_seconds'] > 0 ? Lifecycle::formatWait((int)$state['wait_seconds']) : '',
+            'next_cooldown_text' => Lifecycle::formatHours((int)$state['next_cooldown_hours']),
+            'csrf_token' => RegisterCsrf::token($this->kernel->session()),
+            'url_for' => fn(string $path = ''): string => $this->kernel->urlFor($path),
+        ]);
+        $body = $this->kernel->view()->renderPartial('layouts/base', [
+            'content' => $content,
+            'title' => 'Deactivation and deletion',
+            'meta' => [
+                'description' => 'Deactivate or delete your account.',
+                'robots' => 'noindex,nofollow',
+            ],
+        ]);
+        return new Response($body, $status, $this->kernel->securityHeaders());
+    }
+
+    /**
+     * Deactivation requires fresh proof because a hijacked session must not
+     * silence the account it rides on — without it, an attacker could lock
+     * the owner out repeatedly and turn a stolen session into harassment.
+     * The confirmation renders in place rather than redirecting: the session
+     * ends with the mutation, so there is no authenticated page left to land
+     * on, and a refresh simply finds an anonymous visitor and sends them to
+     * sign in.
+     */
+    private function submitDeactivation(): Response
+    {
+        $user = $this->currentUser();
+        $lifecycle = Lifecycle::forKernel($this->kernel);
+        if ($user === null) {
+            return new Response('', 303, ['Location' => $this->kernel->urlFor('login')] + $this->kernel->securityHeaders());
+        }
+        if ($lifecycle === null || !$this->enabled() || !$this->lifecycleEnabled()) {
+            return $this->renderPage('Account management unavailable', 'info', 'Account management is not available on this site.');
+        }
+        if ($lifecycle->isProtected($user)) {
+            return $this->lifecycle([], '', 403);
+        }
+        $post = $this->kernel->request()?->post ?? [];
+        if (!RegisterCsrf::validate($this->kernel->session(), $post['csrf_token'] ?? null)) {
+            return $this->lifecycle(['deactivation' => 'Your session expired. Please try again.'], 'deactivation', 403);
+        }
+        $current = is_string($post['current_password'] ?? null) ? $post['current_password'] : '';
+        $proof = $lifecycle->confirmIdentity($current, $this->kernel->clientIp());
+        if (($proof['status'] ?? '') === 'throttled') {
+            return $this->lifecycle(['deactivation' => 'Too many attempts. Please try again later.'], 'deactivation', 429);
+        }
+        if (($proof['verified'] ?? false) !== true) {
+            return $this->lifecycle(['deactivate_current_password' => 'The current password is incorrect.'], 'deactivation', 422);
+        }
+        $state = $lifecycle->deactivationState((string)$user['id']);
+        if (!$state['can_deactivate']) {
+            return $this->lifecycle(['deactivation' => 'Deactivation is not available yet. Please try again later.'], 'deactivation', 429);
+        }
+        if (!$lifecycle->deactivate($user, $this->kernel->clientIp())) {
+            return $this->lifecycle(['deactivation' => 'The account could not be deactivated. Please try again.'], 'deactivation', 500);
+        }
+        return $this->renderPage(
+            'Your account has been deactivated',
+            'info',
+            'Your account is now deactivated and every session is signed out. You can reactivate it at any time by signing in with your username and password.'
+        );
+    }
+
+    /**
+     * Deletion requires both proofs of intent: the typed word, because no
+     * button alone may carry an irreversible erasure, and the current
+     * password, because the session alone must never be enough to destroy
+     * the account it rides on.
+     */
+    private function submitDeletion(): Response
+    {
+        $user = $this->currentUser();
+        $lifecycle = Lifecycle::forKernel($this->kernel);
+        if ($user === null) {
+            return new Response('', 303, ['Location' => $this->kernel->urlFor('login')] + $this->kernel->securityHeaders());
+        }
+        if ($lifecycle === null || !$this->enabled() || !$this->lifecycleEnabled()) {
+            return $this->renderPage('Account management unavailable', 'info', 'Account management is not available on this site.');
+        }
+        if ($lifecycle->isProtected($user)) {
+            return $this->lifecycle([], '', 403);
+        }
+        $post = $this->kernel->request()?->post ?? [];
+        if (!RegisterCsrf::validate($this->kernel->session(), $post['csrf_token'] ?? null)) {
+            return $this->lifecycle(['deletion' => 'Your session expired. Please try again.'], 'deletion', 403);
+        }
+        $confirm = is_string($post['confirm_delete'] ?? null) ? trim($post['confirm_delete']) : '';
+        if ($confirm !== 'DELETE') {
+            return $this->lifecycle(['confirm_delete' => 'Type DELETE to confirm permanent deletion.'], 'deletion', 422);
+        }
+        $current = is_string($post['current_password'] ?? null) ? $post['current_password'] : '';
+        $proof = $lifecycle->confirmIdentity($current, $this->kernel->clientIp());
+        if (($proof['status'] ?? '') === 'throttled') {
+            return $this->lifecycle(['deletion' => 'Too many attempts. Please try again later.'], 'deletion', 429);
+        }
+        if (($proof['verified'] ?? false) !== true) {
+            return $this->lifecycle(['delete_current_password' => 'The current password is incorrect.'], 'deletion', 422);
+        }
+        if (!$lifecycle->deleteAccount($user, $this->kernel->clientIp())) {
+            return $this->lifecycle(['deletion' => 'The account could not be deleted. Please try again.'], 'deletion', 500);
+        }
+        return $this->renderPage(
+            'Your account has been deleted',
+            'info',
+            'Your account and personal data have been permanently removed. This cannot be undone.'
+        );
+    }
+
+    private function redirectLifecycle(): Response
+    {
+        return new Response('', 303, ['Location' => $this->kernel->urlFor('account/lifecycle')] + $this->kernel->securityHeaders());
+    }
+
     private function redirectOverview(): Response
     {
         return new Response('', 303, ['Location' => $this->kernel->urlFor('account')] + $this->kernel->securityHeaders());
@@ -414,5 +555,12 @@ final class ProfileController
         $config = (array)$this->kernel->config()->get('account', []);
         $profile = is_array($config['profile'] ?? null) ? $config['profile'] : [];
         return (bool)($profile['enabled'] ?? true);
+    }
+
+    private function lifecycleEnabled(): bool
+    {
+        $config = (array)$this->kernel->config()->get('account', []);
+        $lifecycle = is_array($config['lifecycle'] ?? null) ? $config['lifecycle'] : [];
+        return (bool)($lifecycle['enabled'] ?? true);
     }
 }

@@ -269,6 +269,47 @@ pk_register_filter('auth.session.restamp', static function (mixed $value, array 
     return AuthService::forKernel($kernel)->restampSession($accountId);
 });
 
+// Deferred-login completion and session termination for loosely coupled
+// plugins. establish is the filter form of the documented service completion
+// point: a reactivation or verification flow finishes its own server-side
+// pending state and then asks the authentication layer to create the session,
+// because only this plugin may rotate the session id and stamp the
+// fingerprint. end terminates the current authentication exactly like the
+// logout control does; lifecycle operations consume it after deactivation or
+// deletion because a session must not outlive the account state that
+// invalidates it.
+pk_register_filter('auth.session.establish', static function (mixed $value, array $context): mixed {
+    if (is_array($value)) {
+        return $value;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $value;
+    }
+    $accountId = is_string($context['account_id'] ?? null) ? $context['account_id'] : '';
+    $rememberMe = (bool)($context['remember_me'] ?? false);
+    $source = is_string($context['source'] ?? null) && trim((string)$context['source']) !== ''
+        ? trim((string)$context['source'])
+        : 'extension';
+    $ip = is_string($context['ip'] ?? null) ? $context['ip'] : '';
+    return AuthService::forKernel($kernel)->establishSession($accountId, $rememberMe, $source, [
+        'kernel' => $kernel,
+        'ip' => $ip,
+    ]);
+});
+
+pk_register_filter('auth.session.end', static function (mixed $value, array $context): mixed {
+    if ($value === true) {
+        return $value;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $value;
+    }
+    AuthService::forKernel($kernel)->logout();
+    return true;
+});
+
 // Remember-chain introspection and revocation for security overviews. The
 // service strips secrets before anything crosses the filter boundary, and
 // revocation is owner-scoped inside the service: a caller can never touch

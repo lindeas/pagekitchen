@@ -30,8 +30,16 @@ use WeakMap;
 final class UserStore
 {
     private const USERNAME_RE = '/^[a-z0-9][a-z0-9._-]*$/';
+    private const ANONYMIZED_PREFIX = 'deleted_user_';
     private const USERNAME_MAX = 64;
     private const ROLE_RE = '/^[a-z0-9][a-z0-9_.:-]*$/i';
+
+    /**
+     * The administrator role. Free-form strings are the role contract, but
+     * one documented constant keeps provisioning, route access
+     * configuration, and the demotion guard below pointed at the same value.
+     */
+    public const ADMIN_ROLE = 'admin';
 
     private static ?WeakMap $instances = null;
 
@@ -181,13 +189,96 @@ final class UserStore
             ->execute([$active ? 1 : 0, gmdate('Y-m-d H:i:s'), (int)$id]);
     }
 
-    /** Replace the role list; role changes revoke sessions by fingerprint. */
+    /**
+     * Replace the role list; role changes revoke sessions by fingerprint.
+     *
+     * The one refusal: demoting the last active administrator. A site with
+     * zero active administrators cannot be administered through any
+     * interface, and there is no emergency case for demotion the way there
+     * is for suspension — a compromised administrator is disabled through
+     * setActive first, which already removes them from the active count.
+     * The guard lives in the store rather than in any one tool so every
+     * present and future administration surface inherits it.
+     */
     public function setRoles(string $id, array $roles): void
     {
-        $this->requireAccount($id);
+        $account = $this->requireAccount($id);
         $roles = $this->validatedRoles($roles);
+        $losesAdmin = in_array(self::ADMIN_ROLE, (array)$account['roles'], true)
+            && !in_array(self::ADMIN_ROLE, $roles, true);
+        if ($losesAdmin && $account['active'] === true && $this->countOtherActiveAdministrators((string)$account['id']) === 0) {
+            throw new UsersException(UsersException::LAST_ADMIN, 'the last active administrator cannot be demoted');
+        }
         $this->db->prepare('UPDATE users SET roles = ?, updated_at = ? WHERE id = ?')
             ->execute([json_encode($roles), gmdate('Y-m-d H:i:s'), (int)$id]);
+    }
+
+    /**
+     * Active administrator accounts besides the given one. Roles are stored
+     * as JSON, which no portable SQL predicate matches on both drivers, so
+     * the count scans active rows in PHP. The scan only runs on a demotion
+     * attempt, and administrator-carrying rows are a handful on any
+     * deployment this engine serves.
+     */
+    private function countOtherActiveAdministrators(string $excludeId): int
+    {
+        $rows = $this->db->query('SELECT id, roles FROM users WHERE active = 1')->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $count = 0;
+        foreach ($rows as $row) {
+            if ((int)$row['id'] === (int)$excludeId) {
+                continue;
+            }
+            $roles = json_decode((string)($row['roles'] ?? '[]'), true);
+            if (is_array($roles) && in_array(self::ADMIN_ROLE, $roles, true)) {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    /**
+     * Permanently delete an account by anonymizing it in place.
+     *
+     * The row survives with a placeholder username because downstream
+     * products reference account ids from their own data — orders, content,
+     * audit trails — and hard removal would break their referential
+     * integrity. Every personal field is wiped: the email is freed for
+     * re-registration, the credential is replaced by a random one, roles and
+     * activation are cleared so the fingerprint change revokes every session
+     * and remember chain at the next validation. The account's remember
+     * chains are removed outright because a deleted account can never resume
+     * one again. The operation is one-way; deleting an already-anonymized
+     * account reports not-found because there is no account left to delete.
+     */
+    public function delete(string $id): void
+    {
+        $account = $this->requireAccount($id);
+        if (str_starts_with($account['username'], self::ANONYMIZED_PREFIX)) {
+            throw new UsersException(UsersException::NOT_FOUND, 'account not found');
+        }
+        $anonUsername = self::ANONYMIZED_PREFIX . (int)$account['id'];
+        // A legacy account registered before the prefix was reserved could in
+        // theory hold the placeholder name already; a random suffix keeps the
+        // erasure possible instead of dying on the unique index.
+        $existing = $this->findByUsername($anonUsername);
+        if ($existing !== null && $existing['id'] !== $account['id']) {
+            $anonUsername .= '_' . bin2hex(random_bytes(4));
+        }
+        // Random bytes, never a knowable secret: nobody may authenticate as
+        // the placeholder afterwards, not even the former owner.
+        $scrambled = password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT);
+        $this->db->prepare(
+            'UPDATE users SET username = ?, email = NULL, password_hash = ?, display_name = ?, roles = ?, active = 0, updated_at = ? WHERE id = ?'
+        )->execute([
+            $anonUsername,
+            $scrambled,
+            '',
+            json_encode([]),
+            gmdate('Y-m-d H:i:s'),
+            (int)$account['id'],
+        ]);
+        $this->db->prepare('DELETE FROM user_remember_tokens WHERE account_id = ?')
+            ->execute([(int)$account['id']]);
     }
 
     public function countUsers(): int
@@ -293,6 +384,11 @@ final class UserStore
                 UsersException::INVALID_USERNAME,
                 'username must be 1-' . self::USERNAME_MAX . ' characters of lowercase letters, digits, dot, dash, or underscore, starting with a letter or digit'
             );
+        }
+        // The anonymization prefix is reserved so a deleted account's
+        // placeholder username can never collide with a registered one.
+        if (str_starts_with($username, self::ANONYMIZED_PREFIX)) {
+            throw new UsersException(UsersException::INVALID_USERNAME, 'this username is reserved');
         }
         return $username;
     }

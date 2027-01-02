@@ -1,7 +1,7 @@
 {
   "name": "account",
   "version": "1.0.0",
-  "description": "Self-service account lifecycle: registration with email verification, password reset, profile and security management, and the home of later lifecycle flows",
+  "description": "Self-service account lifecycle: registration with email verification, password reset, profile and security management, and deactivation, reactivation, and deletion",
   "requires": {
     "database": true,
     "auth": false,

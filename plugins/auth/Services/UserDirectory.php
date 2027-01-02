@@ -125,6 +125,10 @@ final class UserDirectory
             'username' => $account['username'],
             'display_name' => $account['display_name'],
             'roles' => array_values($account['roles']),
+            // Activation is not a secret — the users provider's own public
+            // shape carries it too — and approval listeners cannot tell a
+            // deactivated account from an active one without it.
+            'active' => (bool)($account['active'] ?? false),
             'data' => $account['data'],
         ];
     }

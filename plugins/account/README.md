@@ -202,6 +202,82 @@ the overview; this is where the auth-methods plugin renders two-factor and
 passkey management. Sections are trusted plugin markup like the login form
 slots, and extension operations live on the extending plugin's own routes.
 
+## What lifecycle management does
+
+The account endgame lives on the lifecycle page (`account/lifecycle`),
+linked from the overview: self-service deactivation, reactivation, and
+permanent deletion. All of it requires the users provider and skips
+cleanly without it — no section link, no routes, no reactivation offer.
+
+**Deactivation is reversible.** It flips the account inactive through the
+provider contract, which alters the authentication fingerprint — every
+session and every remember chain dies at the next validation, and the
+acting session ends immediately through the neutral session-end contract.
+The data stays exactly as it was. Deactivation requires the current
+password like every sensitive operation on this surface: a hijacked session
+must never silence the account it rides on, because without the proof an
+attacker could lock the owner out repeatedly and turn one stolen session
+into harassment.
+
+**Reactivation is deliberate, not silent.** Signing in with correct
+credentials on a deactivated account does not restore access outright —
+the approval chain defers the login to a confirmation page, and only the
+explicit confirmation reactivates and completes the sign-in. What proves
+the credentials is the server-side pending state written during that
+login, never anything the client supplies; the state expires after ten
+minutes. Without this plugin the same sign-in fails byte-identically to a
+wrong password, because a distinguishable answer would confirm both the
+account and its secret.
+
+**Eligibility keys on the event log, never the flag.** The provider's
+active flag conflates self-deactivation with never-verified registrations
+and operator suspensions, so the offer is made only when the account's
+newest lifecycle event is its deactivation — anything else would defeat
+email verification and suspension alike. Out-of-band activation changes do
+not write lifecycle events, so operator tooling that reactivates or
+suspends accounts outside this flow must treat the event log as part of
+the state it manages: a suspension that follows a self-deactivation leaves
+the self-service offer in place unless the tooling clears it.
+
+**The cooldown prices cycling.** Each completed deactivate-reactivate
+cycle inside the trailing reset window raises the waiting period before
+the account may deactivate again — the first deactivation is free, then
+the delay grows progressively, because flipping back and forth to dodge
+visibility is abuse while a single honest pause is not. The interface
+warns about the next step before the deactivation that creates it, the
+form is withheld while a wait is in effect, and the service refuses even
+a forced submission. Cycles are derived from the lifecycle event log,
+which doubles as the audit trail; sustained activity through the window
+resets the progression.
+
+**Deletion is irreversible erasure.** It requires both proofs of intent:
+the typed word DELETE, because no button alone may carry an irreversible
+erasure, and the current password, because the session alone must never
+destroy the account it rides on. The provider erases the account by
+anonymizing it in place — the row survives for referential integrity with
+a placeholder username while every personal field is wiped, the credential
+is scrambled, and the email is freed for re-registration. This plugin
+erases its own rows for the account — lifecycle events, pending email
+changes, reset and verification tokens — because they carry addresses a
+deleted account no longer needs.
+
+**Administration accounts cannot leave through self-service.** Accounts
+carrying the administrator role see an explanation instead of the forms,
+crafted submissions refuse before any proof is consumed, and the service
+itself refuses even when a future consumer skips the controller. The
+lifecycle of the account that runs the site is an operator decision:
+demotion comes first, and the users store itself refuses to demote the
+last active administrator. Once demoted, the account deactivates and
+deletes like any other.
+
+**Product data cleanup is a hook.** The `account.deletion` action fires
+after the mutation with the pre-erasure snapshot (id, username, display
+name, email), so product plugins can erase or anonymize what they own —
+content, orders, memberships. It fires after on purpose: erasure is a
+right a broken listener must never veto, and the snapshot lets listeners
+match their data without resolving the already-erased account. Operators
+should keep erasure-sensitive data keyed by account id wherever possible.
+
 ## Verification tokens
 
 Tokens are random 256-bit values carried in the link. The database stores
@@ -268,8 +344,15 @@ operator disabling recovery during abuse expects the whole feature off.
 | `account/email`           | POST      | email-change request                 |
 | `account/email-confirm`   | GET, POST | email-change completion              |
 | `account/sessions`        | POST      | remember-chain revocation            |
+| `account/lifecycle`       | GET       | deactivation and deletion page       |
+| `account/deactivate`      | POST      | deactivation                         |
+| `account/delete`          | POST      | permanent deletion                   |
+| `reactivate`              | GET, POST | reactivation confirmation            |
 
-The registration and reset routes are public and render `noindex,nofollow`.
+The registration, reset, and reactivation routes are public and render
+`noindex,nofollow`; the reactivation page gates itself on the server-side
+pending state instead of authentication, because the visitor holding it is
+precisely not signed in yet.
 Successful submissions redirect post/redirect/get so a refresh cannot
 resubmit. Verification and reset completion success pages link to the
 sign-in page. The `account` routes are `authenticated` — anonymous visitors
@@ -281,32 +364,35 @@ redirect to sign in before the controller runs — and render
 Lives in `config/plugins/account.conf.php`; every key has a secure default.
 See `config.example.php` for the annotated reference.
 
-| Key                                 | Default            | Purpose                       |
-|-------------------------------------|--------------------|-------------------------------|
-| `password_min_length`               | `12`               | shared password floor         |
-| `password_max_length`               | `1024`             | hashing-cost bound            |
-| `register.enabled`                  | `true`             | master switch                 |
-| `register.navigation_label`         | `'Register'`       | menu label, empty hides       |
-| `register.token_ttl`                | `86400`            | verification link lifetime    |
-| `register.username_mode`            | `'auto'`           | `auto` derives, `choose` asks |
-| `register.username_min_length`      | `3`                | chosen-username floor         |
-| `register.default_roles`            | `[]`               | roles for new accounts        |
-| `register.security_notice`          | `true`             | owner notice on probing       |
-| `register.terms_url`                | `''`               | terms page, empty disables    |
-| `register.throttle_attempts`        | `5`                | per-address budget            |
-| `register.throttle_global_attempts` | `100`              | circuit breaker               |
-| `register.throttle_window`          | `3600`             | sliding window seconds        |
-| `register.throttle_max_entries`     | `1000`             | store size cap                |
-| `register.throttle_file`            | in `data/account/` | store location                |
-| `reset.enabled`                     | `true`             | master switch                 |
-| `reset.token_ttl`                   | `3600`             | reset link lifetime           |
-| `reset.throttle_attempts`           | `5`                | per-address budget            |
-| `reset.throttle_global_attempts`    | `100`              | circuit breaker               |
-| `reset.throttle_window`             | `3600`             | sliding window seconds        |
-| `reset.throttle_max_entries`        | `1000`             | store size cap                |
-| `reset.throttle_file`               | in `data/account/` | store location                |
-| `profile.enabled`                   | `true`             | master switch                 |
-| `profile.email_token_ttl`           | `86400`            | email-change link lifetime    |
+| Key                                 | Default             | Purpose                       |
+|-------------------------------------|---------------------|-------------------------------|
+| `password_min_length`               | `12`                | shared password floor         |
+| `password_max_length`               | `1024`              | hashing-cost bound            |
+| `register.enabled`                  | `true`              | master switch                 |
+| `register.navigation_label`         | `'Register'`        | menu label, empty hides       |
+| `register.token_ttl`                | `86400`             | verification link lifetime    |
+| `register.username_mode`            | `'auto'`            | `auto` derives, `choose` asks |
+| `register.username_min_length`      | `3`                 | chosen-username floor         |
+| `register.default_roles`            | `[]`                | roles for new accounts        |
+| `register.security_notice`          | `true`              | owner notice on probing       |
+| `register.terms_url`                | `''`                | terms page, empty disables    |
+| `register.throttle_attempts`        | `5`                 | per-address budget            |
+| `register.throttle_global_attempts` | `100`               | circuit breaker               |
+| `register.throttle_window`          | `3600`              | sliding window seconds        |
+| `register.throttle_max_entries`     | `1000`              | store size cap                |
+| `register.throttle_file`            | in `data/account/`  | store location                |
+| `reset.enabled`                     | `true`              | master switch                 |
+| `reset.token_ttl`                   | `3600`              | reset link lifetime           |
+| `reset.throttle_attempts`           | `5`                 | per-address budget            |
+| `reset.throttle_global_attempts`    | `100`               | circuit breaker               |
+| `reset.throttle_window`             | `3600`              | sliding window seconds        |
+| `reset.throttle_max_entries`        | `1000`              | store size cap                |
+| `reset.throttle_file`               | in `data/account/`  | store location                |
+| `profile.enabled`                   | `true`              | master switch                 |
+| `profile.email_token_ttl`           | `86400`             | email-change link lifetime    |
+| `lifecycle.enabled`                 | `true`              | master switch                 |
+| `lifecycle.cooldown_hours`          | `[0, 24, 168, 720]` | progressive delay schedule    |
+| `lifecycle.reset_after_days`        | `90`                | progression reset window      |
 
 Details:
 
@@ -372,6 +458,9 @@ re-populate minus the passwords and the CSRF token.
 | `account.email_change.requested`    | action | verification link sent; account_id            |
 | `account.email_change.completed`    | action | the address changed; account_id               |
 | `account.sessions.revoked`          | action | chains revoked; account_id, scope             |
+| `account.deactivated`               | action | account deactivated; account_id               |
+| `account.reactivated`               | action | account reactivated; account_id               |
+| `account.deletion`                  | action | account erased; pre-erasure snapshot          |
 
 `account.register.validate` receives `['errors' => []]` as its value and
 context `kernel`, `request`, `email`, `raw_post`. Extension errors are input
@@ -394,12 +483,15 @@ Contracts consumed (documented in their own plugins' READMEs):
 `users.account.find`, `users.account.find_email`, `users.account.find_id`,
 `users.account.create`, `users.account.set_password`,
 `users.account.set_active`, `users.account.update_profile`,
-`users.account.list`, `email.send`,
+`users.account.delete`, `users.account.list`, `email.send`,
 `database.connection`, `antispam.gate`, `antispam.screen`, `auth.user`,
-`auth.step_up.confirm`, `auth.session.restamp`, `auth.remember.chains`,
+`auth.step_up.confirm`, `auth.session.restamp`, `auth.session.establish`,
+`auth.session.end`, `auth.remember.chains`,
 `auth.remember.revoke`, `auth.remember.revoke_others`, `auth.logout.form`.
 The plugin answers `auth.account_home.path` (documented in the auth README)
-with its overview path when the profile service resolves.
+with its overview path when the profile service resolves, and listens on
+`auth.login.approve` for deactivated accounts to defer their sign-in into
+the reactivation confirmation.
 
 ## Operations
 

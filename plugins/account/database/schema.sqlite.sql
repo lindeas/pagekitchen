@@ -39,3 +39,11 @@ CREATE TABLE IF NOT EXISTS account_email_changes (
 CREATE UNIQUE INDEX IF NOT EXISTS account_email_changes_token ON account_email_changes (token_hash);
 CREATE INDEX IF NOT EXISTS account_email_changes_account ON account_email_changes (account_id);
 CREATE INDEX IF NOT EXISTS account_email_changes_expires ON account_email_changes (expires_at);
+CREATE TABLE IF NOT EXISTS account_lifecycle_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    action VARCHAR(16) NOT NULL,
+    ip VARCHAR(45) NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS account_lifecycle_events_account ON account_lifecycle_events (account_id);

@@ -268,11 +268,11 @@ final class AuthService
         }
 
         $account = $username === '' ? null : $this->findAccount($username);
-        $hash = $account !== null && $account['active'] && $account['password_hash'] !== ''
+        $hash = $account !== null && $account['password_hash'] !== ''
             ? $account['password_hash']
             : self::DUMMY_PASSWORD_HASH;
-        $verified = password_verify($password, $hash) && $account !== null && $account['active'];
-        if (!$verified) {
+        $passwordMatches = password_verify($password, $hash) && $account !== null;
+        if (!$passwordMatches) {
             $result = [
                 'status' => 'failed',
                 'message' => 'The username or password is incorrect.',
@@ -282,6 +282,41 @@ final class AuthService
         }
 
         $user = UserDirectory::publicAccount($account);
+        if (!$account['active']) {
+            // A deactivated account with correct credentials never reaches a
+            // session, but it may enter a deferred reactivation flow: the
+            // approval chain runs seeded rejected, and only a listener
+            // supplying a valid internal redirect produces the deferral.
+            // Without one the outcome is byte-identical to a wrong password —
+            // the failure must not confirm that the credentials were correct,
+            // because that confirms both the account and its secret.
+            $reactivation = pk_apply_filter('auth.login.approve', [
+                'approved' => false,
+                'message' => '',
+                'redirect' => '',
+            ], array_merge($hookContext, [
+                'kernel' => $this->kernel,
+                'account' => $user,
+                'remember_me' => $rememberMe,
+                'form_data' => $formData,
+            ]));
+            $redirect = is_array($reactivation) && is_string($reactivation['redirect'] ?? null) ? $reactivation['redirect'] : '';
+            $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirect));
+            if ($redirect !== '') {
+                return [
+                    'status' => 'rejected',
+                    'message' => trim((string)(is_array($reactivation) ? ($reactivation['message'] ?? '') : '')),
+                    'redirect' => $redirect,
+                ];
+            }
+            $result = [
+                'status' => 'failed',
+                'message' => 'The username or password is incorrect.',
+            ];
+            $this->dispatchFailure($result, $username, $ip, $rememberMe, $state);
+            return $result;
+        }
+
         $approval = pk_apply_filter('auth.login.approve', [
             'approved' => true,
             'message' => '',

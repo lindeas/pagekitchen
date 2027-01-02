@@ -42,3 +42,12 @@ CREATE TABLE IF NOT EXISTS account_email_changes (
     KEY account_email_changes_account (account_id),
     KEY account_email_changes_expires (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS account_lifecycle_events (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    account_id INT UNSIGNED NOT NULL,
+    action VARCHAR(16) NOT NULL,
+    ip VARCHAR(45) NOT NULL DEFAULT '',
+    created_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (id),
+    KEY account_lifecycle_events_account (account_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

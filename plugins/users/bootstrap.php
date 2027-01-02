@@ -44,9 +44,11 @@ use PageKitchen\Plugins\Users\Services\UserStore;
  *       return: ['ok' => bool, 'error' => ?string, 'account' => public array|null]
  *
  *   users.account.update_profile / users.account.set_password /
- *   users.account.set_active / users.account.set_roles — filters: mutate one
- *       account. Context carries id plus the mutation fields; the result has
- *       the same ok/error/account shape.
+ *   users.account.set_active / users.account.set_roles / users.account.delete —
+ *       filters: mutate one account. Context carries id plus the mutation
+ *       fields; the result has the same ok/error/account shape. delete is the
+ *       one-way erasure: it anonymizes the row in place and never returns the
+ *       mutated account.
  *
  *   users.account.list — filter: public-safe account list.
  *       context: kernel, optional limit and offset
@@ -230,6 +232,18 @@ pk_register_filter('users.account.set_roles', static function (mixed $value, arr
     }
     return pk_users_result(static function () use ($store, $id, $context): ?array {
         $store->setRoles($id, (array)($context['roles'] ?? []));
+        return null;
+    });
+});
+
+pk_register_filter('users.account.delete', static function (mixed $value, array $context): mixed {
+    $store = pk_users_store_for($context);
+    $id = trim((string)($context['id'] ?? ''));
+    if (is_array($value) || $store === null || $id === '') {
+        return $value;
+    }
+    return pk_users_result(static function () use ($store, $id): ?array {
+        $store->delete($id);
         return null;
     });
 });

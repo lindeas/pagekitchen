@@ -1630,6 +1630,73 @@ $e2eSolved = $e2eKernel->handle(new Request('POST', '/login', [], [
 ok($e2eSolved->status() === 303, 'end-to-end: correct credentials pass with the solved challenge');
 clearAuthSessionState();
 
+// --- Deactivated accounts at the login boundary -------------------------------------------
+// A correct password on a deactivated account never reaches a session. The
+// approval chain runs seeded rejected: a listener may supply an internal
+// redirect into a deferred reactivation flow, but without one the failure is
+// byte-identical to a wrong password, because any difference confirms both
+// the account and its secret. Even a listener that force-approves cannot
+// authenticate an inactive account — approval is not its decision to make.
+
+$inactiveConfig = $baseAuthConfig;
+$inactiveConfig['users']['dormant'] = [
+    'id' => 'dormant-id',
+    'password_hash' => $passwordHash,
+    'display_name' => 'Dormant',
+    'roles' => [],
+    'active' => false,
+];
+$inactiveConfig['users']['activeuser'] = [
+    'id' => 'active-id',
+    'password_hash' => $passwordHash,
+    'display_name' => 'Active',
+    'roles' => [],
+    'active' => true,
+];
+$inactiveKernel = Kernel::boot(makeAuthApp(true, ['auth'], $inactiveConfig));
+$inactiveKernel->handle(new Request('GET', '/', [], [], []));
+$inactiveService = AuthService::forKernel($inactiveKernel);
+
+// One variable-driven approve listener for the whole section: hooks cannot
+// be unregistered, and the pass-through default keeps the pin matrix honest.
+$approveStub = null;
+pk_register_filter('auth.login.approve', static function (mixed $approval, array $context) use (&$approveStub): mixed {
+    if (!is_array($approveStub)) {
+        return $approval;
+    }
+    return array_merge(is_array($approval) ? $approval : [], $approveStub);
+});
+
+$correctInactive = $inactiveService->attempt('dormant', 'correct horse battery staple', false, '198.51.100.201', []);
+ok(($correctInactive['status'] ?? '') === 'failed', 'a correct password on a deactivated account fails without a listener');
+ok(($correctInactive['message'] ?? '') === 'The username or password is incorrect.', 'the failure carries the wrong-password message verbatim');
+$wrongInactive = $inactiveService->attempt('dormant', 'not the password', false, '198.51.100.202', []);
+ok(($wrongInactive['status'] ?? '') === ($correctInactive['status'] ?? '') && ($wrongInactive['message'] ?? '') === ($correctInactive['message'] ?? ''), 'correct and wrong passwords on a deactivated account are indistinguishable');
+
+$approveStub = ['approved' => true];
+$forceApproved = $inactiveService->attempt('dormant', 'correct horse battery staple', false, '198.51.100.203', []);
+ok(($forceApproved['status'] ?? '') === 'failed', 'a force-approving listener cannot authenticate a deactivated account');
+ok($inactiveService->currentUser() === null, 'no session exists after the force-approved attempt');
+
+$approveStub = ['approved' => false, 'redirect' => 'reactivate'];
+$deferred = $inactiveService->attempt('dormant', 'correct horse battery staple', false, '198.51.100.204', []);
+ok(($deferred['status'] ?? '') === 'rejected' && ($deferred['redirect'] ?? '') === 'reactivate', 'a listener redirect defers the deactivated login');
+ok($inactiveService->currentUser() === null, 'the deferred login establishes no session');
+
+$approveStub = ['approved' => false, 'redirect' => 'https://evil.example.net/steal'];
+$externalDeferred = $inactiveService->attempt('dormant', 'correct horse battery staple', false, '198.51.100.205', []);
+ok(($externalDeferred['status'] ?? '') === 'failed', 'an external redirect answer degrades to the generic failure');
+$approveStub = null;
+
+// The active-account approval flow is unaffected by the inactive handling.
+// The control user is not admin on purpose: an earlier section permanently
+// defers every admin login into a simulated two-factor rejection.
+$activeApproval = $inactiveService->attempt('activeuser', 'correct horse battery staple', false, '198.51.100.206', []);
+ok(($activeApproval['status'] ?? '') === 'success', 'active accounts still sign in normally');
+$inactiveService->logout();
+unset($_SESSION['pagekitchen_auth']);
+
+
 // A malformed authorization filter result is a fail-closed decision, never a
 // pass-through. This runs last because hook registration is process-global.
 pk_register_filter('auth.access', static fn(): string => 'broken');
@@ -1755,6 +1822,43 @@ ok(pk_apply_filter('auth.logout.form', '', ['kernel' => $anonKernel]) === '', 't
 $noAuthHomeKernel = Kernel::boot(makeAuthApp(true, [], $baseAuthConfig));
 $noAuthHomeKernel->handle(new Request('GET', '/', [], [], []));
 ok(pk_apply_filter('auth.logout.form', '', ['kernel' => $noAuthHomeKernel]) === '', 'the logout form filter passes through where auth is not loaded');
+
+// --- The session establish and end filters --------------------------------------------------
+
+// establish is the filter form of the documented completion point: deferred
+// flows finish through it. end terminates the current authentication exactly
+// like the logout control.
+$established = pk_apply_filter('auth.session.establish', null, [
+    'kernel' => $inactiveKernel,
+    'account_id' => 'admin-id',
+    'source' => 'test',
+    'ip' => '198.51.100.207',
+]);
+ok(is_array($established) && ($established['username'] ?? '') === 'admin', 'the establish filter creates a session for an active account');
+ok(pk_apply_filter('auth.user', null, ['kernel' => $inactiveKernel]) !== null, 'the established session resolves');
+
+$ended = pk_apply_filter('auth.session.end', null, ['kernel' => $inactiveKernel]);
+ok($ended === true, 'the end filter answers true after acting');
+ok(pk_apply_filter('auth.user', null, ['kernel' => $inactiveKernel]) === null, 'the session is gone after the end filter');
+
+$refusedInactive = pk_apply_filter('auth.session.establish', null, [
+    'kernel' => $inactiveKernel,
+    'account_id' => 'dormant-id',
+    'source' => 'test',
+]);
+ok($refusedInactive === null, 'the establish filter refuses a deactivated account');
+$refusedUnknown = pk_apply_filter('auth.session.establish', null, [
+    'kernel' => $inactiveKernel,
+    'account_id' => 'nobody',
+    'source' => 'test',
+]);
+ok($refusedUnknown === null, 'the establish filter refuses an unknown account');
+
+$noAuthSessKernel = Kernel::boot(makeAuthApp(true, [], $baseAuthConfig));
+$noAuthSessKernel->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.session.establish', null, ['kernel' => $noAuthSessKernel, 'account_id' => 'admin-id']) === null, 'the establish filter passes through where auth is not loaded');
+ok(pk_apply_filter('auth.session.end', null, ['kernel' => $noAuthSessKernel]) === null, 'the end filter passes through where auth is not loaded');
+unset($_SESSION['pagekitchen_auth']);
 
 PluginRouteRegistry::reset();
 

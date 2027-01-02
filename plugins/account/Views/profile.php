@@ -122,6 +122,18 @@
 <?php endif; ?>
     </section>
 
+<?php // The lifecycle entry point is a link rather than an inline form: both
+// directions of it carry enough weight to deserve their own page, and the
+// danger zone must not share a page with everyday edits. It renders only
+// when the lifecycle service genuinely answers on this deployment. ?>
+<?php if (($lifecycle_available ?? false) === true): ?>
+    <section class="account-section account-section-lifecycle">
+        <h2>Deactivation and deletion</h2>
+        <p>Pause your account or erase it permanently.</p>
+        <p><a href="<?= htmlspecialchars($url_for('account/lifecycle'), ENT_QUOTES, 'UTF-8') ?>">Manage deactivation and deletion</a></p>
+    </section>
+<?php endif; ?>
+
 <?php // Trusted extension sections: authentication extensions render their
 // management here — two-factor enrollment, passkeys. Output is trusted
 // plugin markup, never escaped, exactly like the login form slots. ?>

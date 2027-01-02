@@ -102,4 +102,26 @@ return [
         // overview meanwhile.
         'email_token_ttl' => 86400,
     ],
+
+    'lifecycle' => [
+        // Master switch for self-service deactivation, reactivation, and
+        // deletion. When false the routes render a clean unavailable notice
+        // and a deactivated account's sign-in simply fails without any
+        // reactivation offer.
+        'enabled' => true,
+
+        // Progressive deactivation cooldown in hours, indexed by completed
+        // deactivate-reactivate cycles: the first deactivation is always
+        // free, and every further cycle inside the reset window raises the
+        // waiting period before the account may deactivate again. The last
+        // value repeats once the list is exhausted. The progression prices
+        // casual cycling — visibility dodging — without punishing a single
+        // honest pause.
+        'cooldown_hours' => [0, 24, 168, 720],
+
+        // Completed cycles older than this many days no longer count toward
+        // the progression. An account that stays active through the window
+        // starts over.
+        'reset_after_days' => 90,
+    ],
 ];

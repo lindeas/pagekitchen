@@ -20,6 +20,7 @@ final class UsersException extends RuntimeException
     public const DUPLICATE_USERNAME = 'duplicate_username';
     public const DUPLICATE_EMAIL = 'duplicate_email';
     public const NOT_FOUND = 'not_found';
+    public const LAST_ADMIN = 'last_admin';
 
     /** @param string $errorCode one of the public constants declared above */
     public function __construct(private readonly string $errorCode, string $message)

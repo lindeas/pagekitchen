@@ -87,7 +87,8 @@ accounts crossing these boundaries are public-safe: no `password_hash`, no
 revocation internals. Mutating filters return a uniform result:
 `['ok' => bool, 'error' => ?string, 'account' => public array|null]`, where
 `error` is a machine-readable code (`invalid_username`, `invalid_email`,
-`invalid_input`, `duplicate_username`, `duplicate_email`, `not_found`).
+`invalid_input`, `duplicate_username`, `duplicate_email`, `not_found`,
+`last_admin`).
 
 | Filter                         | Context keys                    | Result                  |
 |--------------------------------|---------------------------------|-------------------------|
@@ -99,10 +100,35 @@ revocation internals. Mutating filters return a uniform result:
 | `users.account.set_password`   | `id`, `password_hash`           | result array            |
 | `users.account.set_active`     | `id`, `active`                  | result array            |
 | `users.account.set_roles`      | `id`, `roles`                   | result array            |
+| `users.account.delete`         | `id`                            | result array            |
 | `users.account.list`           | `limit`?, `offset`?             | `['accounts', 'count']` |
 
 Create input keys: `username`, `password_hash`, optional `email`,
 `display_name`, `roles` list, `active` boolean.
+
+`users.account.delete` is the one-way erasure: the account is anonymized in
+place rather than removed. The row survives with a `deleted_user_<id>`
+placeholder username because downstream products reference account ids from
+their own data — orders, content, audit trails — and hard removal would
+break their referential integrity. Every personal field is wiped: the email
+is freed for re-registration, the credential is replaced by a random one,
+roles and activation are cleared so the fingerprint change revokes every
+session and remember chain at the next validation, and the account's
+remember chains are removed outright. The placeholder prefix is reserved at
+creation so a registered username can never collide with an erasure, and
+deleting an already-erased account reports `not_found` because there is no
+account left to delete.
+
+`users.account.set_roles` carries one refusal beyond validation: demoting
+the last active administrator answers `last_admin`. A site with zero active
+administrators cannot be administered through any interface, and there is
+no emergency case for demotion the way there is for suspension — a
+compromised administrator is disabled through `set_active` first, which
+already removes them from the active count. Inactive accounts never count:
+a suspended administrator can always be demoted, and one never shields the
+last active administrator either. The guard lives in the store rather than
+in any one consumer so every present and future administration surface —
+the operator CLI today, administration interfaces later — inherits it.
 
 Every filter passes its incoming value through unchanged when a previous
 listener already produced one, and returns the pass-through default (`null`)
@@ -128,15 +154,19 @@ them — a cookie whose chain lives in the other store is simply unknown there.
 ```bash
 php plugins/users/scripts/users.php create-admin --username=<name> [--email=<email>]
 php plugins/users/scripts/users.php set-password --username=<name>
+php plugins/users/scripts/users.php promote --username=<name>
+php plugins/users/scripts/users.php demote --username=<name>
 php plugins/users/scripts/users.php list
 ```
 
 `create-admin` creates an active account carrying the documented `admin`
-role. `set-password` is the account-recovery path: it needs no old password
-because the operator running it already controls the database host, and it
-reminds that existing sessions revoke at the next revalidation. Both scripts
-honor the `PAGEKITCHEN_ROOT` environment variable for non-standard deployment
-roots.
+role. `promote` and `demote` add and remove that role on an existing
+account, leaving any other roles untouched; demoting the last active
+administrator refuses with the store's `last_admin` error. `set-password`
+is the account-recovery path: it needs no old password because the operator
+running it already controls the database host, and it reminds that existing
+sessions revoke at the next revalidation. Both scripts honor the
+`PAGEKITCHEN_ROOT` environment variable for non-standard deployment roots.
 
 ## Relationship to other plugins
 

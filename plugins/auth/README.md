@@ -289,6 +289,8 @@ editing the neutral plugin.
 | `auth.step_up.success`      | action | observe a completed step-up proof        |
 | `auth.step_up.failure`      | action | observe a failed or throttled step-up    |
 | `auth.session.restamp`      | filter | adopt the new fingerprint after change   |
+| `auth.session.establish`    | filter | complete a deferred login into a session |
+| `auth.session.end`          | filter | end the current authentication           |
 | `auth.account_home.path`    | filter | provide the authenticated account home   |
 | `auth.logout.form`          | filter | render the logout control as markup      |
 
@@ -313,6 +315,16 @@ External redirect URLs are refused; query parameters and fragments in the
 internal target are preserved. An external or malformed redirect is not a
 valid deferred flow: it becomes an observable login failure instead. If no
 redirect is given, `message` is shown as the login failure.
+
+The chain also runs for a deactivated account whose password just matched,
+but seeded rejected: approval there is never the listener's to grant, and
+the account can never reach a session through it. A listener supplying a
+valid internal redirect produces the deferred flow — the reactivation use
+case — while any other outcome fails byte-identically to a wrong password,
+because a distinguishable failure would confirm both the account and its
+secret. Listeners must pass an already-rejected approval through untouched
+so deferral claims compose in registration order. The public account shape
+carries the `active` flag so listeners can tell the two seedings apart.
 
 A deferred login is not authenticated yet. After the downstream verification
 succeeds, the trusted verification plugin completes it through the service
@@ -347,14 +359,16 @@ feature needs is also exposed as per-kernel-guarded filters. Where the
 plugin is not loaded — or no filter answers — the pass-through `null` comes
 back and consumers degrade to their clean-skip path:
 
-| Filter                        | Context              | Returns                           |
-|-------------------------------|----------------------|-----------------------------------|
-| `auth.step_up.confirm`        | method, proof, ip    | the confirmStepUp result array    |
-| `auth.step_up.recent`         | max_age, methods     | the stamp or null                 |
-| `auth.session.restamp`        | account_id           | the restamped public user or null |
-| `auth.remember.chains`        | account_id           | overview array, see below         |
-| `auth.remember.revoke`        | account_id, selector | `['revoked' => bool]`             |
-| `auth.remember.revoke_others` | account_id           | `['revoked' => ?int]`             |
+| Filter                        | Context               | Returns                           |
+|-------------------------------|-----------------------|-----------------------------------|
+| `auth.step_up.confirm`        | method, proof, ip     | the confirmStepUp result array    |
+| `auth.step_up.recent`         | max_age, methods      | the stamp or null                 |
+| `auth.session.restamp`        | account_id            | the restamped public user or null |
+| `auth.session.establish`      | account_id, see below | the public user or null           |
+| `auth.session.end`            | —                     | true after acting                 |
+| `auth.remember.chains`        | account_id            | overview array, see below         |
+| `auth.remember.revoke`        | account_id, selector  | `['revoked' => bool]`             |
+| `auth.remember.revoke_others` | account_id            | `['revoked' => ?int]`             |
 
 `auth.remember.chains` returns `['available' => bool, 'chains' => rows,
 'presented' => ?selector]`. Rows are public-safe — selector, created_at,
@@ -369,6 +383,18 @@ account revokes nothing — so consumers can pass user input straight through.
 null rather than a count when the store cannot list, because partial
 revocation presented as complete is worse than none. The account plugin's
 security overview is the reference consumer.
+
+`auth.session.establish` is the filter form of the deferred-completion
+service call for loosely coupled consumers, with context keys `account_id`,
+`remember_me`, `source`, and `ip`: it re-reads the account by stable id,
+refuses missing or inactive accounts, rotates the session id, and emits the
+normal success hook with the supplied source. Only call it after the
+consumer's own server-side pending state verified — the account id alone
+proves nothing. `auth.session.end` terminates the current
+authentication exactly like the logout control, revoking the presented
+remember chain with it; lifecycle operations consume it after deactivation
+or deletion because a session must not outlive the account state that
+invalidates it.
 
 `auth.login.pre_auth`, `auth.login.approve`, and `auth.login.success` receive
 `form_data` with the username and remember-me choice but no password. They
