@@ -388,6 +388,12 @@ that state lives behind service read APIs, never only in files an interface
 would have to parse. Write the read API when the state is born; retrofitting
 means an admin UI has to reverse-engineer file formats.
 
+Administrative pages plug in through the admin extension contract in
+`docs/admin-extension.md`: plugin-owned route prefixes with role-protected
+access declarations, panel registration through the `admin.panels` and
+`admin.overview.sections` slot filters, and the standing rule that core
+itself ships no admin UI.
+
 ## Testing
 
 Plugin behavior belongs in standalone tests under

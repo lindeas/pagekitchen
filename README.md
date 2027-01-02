@@ -67,6 +67,7 @@ when test-only access is configured. See [docs/testing.md](docs/testing.md).
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md) — design principles and layers
+- [docs/admin-extension.md](docs/admin-extension.md) — the admin extension contract for plugin administration surfaces
 - [plugins/README.md](plugins/README.md) — writing plugins: manifest, hooks, routes, views
 - [docs/content-authoring.md](docs/content-authoring.md) — pages, resources, frontmatter, Markdown
 - [themes/README.md](themes/README.md) — writing themes: overrides, assets, template data

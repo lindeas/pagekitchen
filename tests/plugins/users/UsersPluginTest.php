@@ -394,6 +394,25 @@ $store->setActive($created['id'], false);
 ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) === null, 'deactivation revokes the session at revalidation');
 $store->setActive($created['id'], true);
 
+// Revocation is a one-way door: a session that never revalidates during the
+// inactive window must stay dead after reactivation, or deactivation cannot
+// purge stolen credentials — the thief simply waits for the owner to return.
+// That means the fingerprint may never return to a value it already had,
+// which a pure state hash cannot promise on its own: deactivate and
+// reactivate restore the exact same inputs.
+clearUsersAuthState();
+usersLogin($kernel, 'admin', $password);
+$fpBeforeCycle = (string)($_SESSION['pagekitchen_auth']['fingerprint'] ?? '');
+ok($fpBeforeCycle !== '', 'the session carries the pre-cycle fingerprint');
+$store->setActive($created['id'], false);
+$store->setActive($created['id'], true);
+ok(pk_apply_filter('auth.user', null, ['kernel' => $kernel]) === null, 'a session that missed the inactive window stays dead after reactivation');
+clearUsersAuthState();
+usersLogin($kernel, 'admin', $password);
+$fpAfterCycle = (string)($_SESSION['pagekitchen_auth']['fingerprint'] ?? '');
+ok($fpAfterCycle !== '' && $fpAfterCycle !== $fpBeforeCycle, 'the fingerprint never returns to a pre-cycle value');
+clearUsersAuthState();
+
 // Password changes revoke through the fingerprint as well.
 clearUsersAuthState();
 usersLogin($kernel, 'admin', $password);

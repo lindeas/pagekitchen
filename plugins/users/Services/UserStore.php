@@ -148,7 +148,7 @@ final class UserStore
             throw new UsersException(UsersException::INVALID_INPUT, 'password_hash must not be empty');
         }
         $this->requireAccount($id);
-        $this->db->prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+        $this->db->prepare('UPDATE users SET password_hash = ?, security_epoch = security_epoch + 1, updated_at = ? WHERE id = ?')
             ->execute([$passwordHash, gmdate('Y-m-d H:i:s'), (int)$id]);
     }
 
@@ -185,7 +185,7 @@ final class UserStore
     public function setActive(string $id, bool $active): void
     {
         $this->requireAccount($id);
-        $this->db->prepare('UPDATE users SET active = ?, updated_at = ? WHERE id = ?')
+        $this->db->prepare('UPDATE users SET active = ?, security_epoch = security_epoch + 1, updated_at = ? WHERE id = ?')
             ->execute([$active ? 1 : 0, gmdate('Y-m-d H:i:s'), (int)$id]);
     }
 
@@ -209,7 +209,7 @@ final class UserStore
         if ($losesAdmin && $account['active'] === true && $this->countOtherActiveAdministrators((string)$account['id']) === 0) {
             throw new UsersException(UsersException::LAST_ADMIN, 'the last active administrator cannot be demoted');
         }
-        $this->db->prepare('UPDATE users SET roles = ?, updated_at = ? WHERE id = ?')
+        $this->db->prepare('UPDATE users SET roles = ?, security_epoch = security_epoch + 1, updated_at = ? WHERE id = ?')
             ->execute([json_encode($roles), gmdate('Y-m-d H:i:s'), (int)$id]);
     }
 
@@ -268,7 +268,7 @@ final class UserStore
         // the placeholder afterwards, not even the former owner.
         $scrambled = password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT);
         $this->db->prepare(
-            'UPDATE users SET username = ?, email = NULL, password_hash = ?, display_name = ?, roles = ?, active = 0, updated_at = ? WHERE id = ?'
+            'UPDATE users SET username = ?, email = NULL, password_hash = ?, display_name = ?, roles = ?, active = 0, security_epoch = security_epoch + 1, updated_at = ? WHERE id = ?'
         )->execute([
             $anonUsername,
             $scrambled,
@@ -341,6 +341,11 @@ final class UserStore
                 'updated_at' => (string)($row['updated_at'] ?? ''),
             ],
             'password_hash' => (string)$row['password_hash'],
+            // The monotonic revocation seed: mixed into the authentication
+            // fingerprint so an exactly-reverting mutation can never
+            // resurrect a fingerprint value that already existed. Internal
+            // like the password hash — publicAccount drops it by omission.
+            'revocation' => (string)(int)($row['security_epoch'] ?? 0),
         ];
     }
 

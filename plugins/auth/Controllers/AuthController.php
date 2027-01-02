@@ -6,7 +6,7 @@ namespace PageKitchen\Plugins\Auth\Controllers;
 use PageKitchen\Core\Kernel;
 use PageKitchen\Core\Response;
 use PageKitchen\Plugins\Auth\Services\AuthService;
-use PageKitchen\Plugins\Auth\Services\RedirectTarget;
+use PageKitchen\Core\RedirectTarget;
 use PageKitchen\Plugins\Auth\Services\RememberTokens;
 
 /**
@@ -68,7 +68,7 @@ final class AuthController
         $status = (string)($result['status'] ?? 'failed');
         if ($status === 'success') {
             $user = is_array($result['user'] ?? null) ? $result['user'] : null;
-            $target = RedirectTarget::sanitize($post['redirect'] ?? $request?->query['redirect'] ?? '');
+            $target = RedirectTarget::sanitize($post['redirect'] ?? $request?->query['redirect'] ?? '', ['login', 'logout']);
             $location = RedirectTarget::url($this->kernel, $target);
             $location = pk_apply_filter('auth.login.redirect', $location, [
                 'kernel' => $this->kernel,
@@ -87,7 +87,7 @@ final class AuthController
             // Deferred approval flows such as two-factor verification return an
             // internal application path. External URLs are not accepted here,
             // which keeps this extension point from becoming an open redirect.
-            $approvalTarget = RedirectTarget::sanitize($result['redirect']);
+            $approvalTarget = RedirectTarget::sanitize($result['redirect'], ['login', 'logout']);
             if (($approvalTarget['path'] ?? '') !== '') {
                 return new Response('', 303, ['Location' => RedirectTarget::url($this->kernel, $approvalTarget)] + $this->kernel->securityHeaders());
             }
@@ -127,7 +127,7 @@ final class AuthController
     {
         $request = $this->kernel->request();
         $redirectCandidate = $request?->query['redirect'] ?? $request?->post['redirect'] ?? '';
-        $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirectCandidate));
+        $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirectCandidate, ['login', 'logout']));
 
         // Extension slots exist only on the credential form, never on the
         // authenticated session page. Submitted values are offered back so

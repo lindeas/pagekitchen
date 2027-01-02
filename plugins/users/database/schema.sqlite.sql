@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name VARCHAR(190) NOT NULL DEFAULT '',
     roles TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1,
+    security_epoch INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL
 );

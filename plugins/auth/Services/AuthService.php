@@ -4,6 +4,7 @@
 namespace PageKitchen\Plugins\Auth\Services;
 
 use PageKitchen\Core\Kernel;
+use PageKitchen\Core\RedirectTarget;
 use WeakMap;
 
 /**
@@ -301,7 +302,7 @@ final class AuthService
                 'form_data' => $formData,
             ]));
             $redirect = is_array($reactivation) && is_string($reactivation['redirect'] ?? null) ? $reactivation['redirect'] : '';
-            $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirect));
+            $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirect, ['login', 'logout']));
             if ($redirect !== '') {
                 return [
                     'status' => 'rejected',
@@ -332,7 +333,7 @@ final class AuthService
             // Only a valid internal target can represent a deferred verification
             // flow. An external or malformed redirect is a failed login instead;
             // otherwise a broken extension could suppress failure observability.
-            $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirect));
+            $redirect = RedirectTarget::toString(RedirectTarget::sanitize($redirect, ['login', 'logout']));
             $result = [
                 'status' => 'rejected',
                 'message' => trim((string)(is_array($approval) ? ($approval['message'] ?? '') : '')) ?: 'The login could not be completed.',
@@ -553,7 +554,7 @@ final class AuthService
         if (!is_string($candidate) || trim($candidate) === '') {
             return '';
         }
-        $target = RedirectTarget::sanitize($candidate);
+        $target = RedirectTarget::sanitize($candidate, ['login', 'logout']);
         return (string)($target['path'] ?? '');
     }
 

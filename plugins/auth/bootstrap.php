@@ -6,7 +6,7 @@ use PageKitchen\Core\Request;
 use PageKitchen\Core\Response;
 use PageKitchen\Plugins\Auth\Controllers\AuthController;
 use PageKitchen\Plugins\Auth\Services\AuthService;
-use PageKitchen\Plugins\Auth\Services\RedirectTarget;
+use PageKitchen\Core\RedirectTarget;
 
 /**
  * Authentication plugin bootstrap.

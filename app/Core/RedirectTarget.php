@@ -1,20 +1,24 @@
 <?php
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-namespace PageKitchen\Plugins\Auth\Services;
-
-use PageKitchen\Core\Kernel;
-use PageKitchen\Core\Request;
+namespace PageKitchen\Core;
 
 /**
- * Safe internal post-login redirect targets.
+ * Safe internal redirect targets.
  *
  * User-supplied redirect candidates are reduced to an application path plus
  * scalar query arguments and a fragment. Schemes, hosts, protocol-relative
- * URLs, backslashes, traversal, control characters, and the authentication
- * endpoints themselves are rejected. The result is encoded again when the URL
- * is built, so this helper never becomes an open redirect even when a caller
- * pastes a full external address into a form field.
+ * URLs, backslashes, traversal, and control characters are rejected. The
+ * result is encoded again when the URL is built, so this helper never
+ * becomes an open redirect even when a caller pastes a full external
+ * address into a form field. This is generic core machinery: any flow that
+ * accepts a return target — post-login redirects, deferred verification
+ * completions, administrative quick actions returning to a central index —
+ * validates through here rather than hand-rolling its own rules, because
+ * redirect validation is exactly the kind of security logic that diverges
+ * when copied. Endpoints a flow must never land on, such as the
+ * authentication endpoints in a login flow, are the caller's policy passed
+ * as excluded paths rather than core's knowledge.
  */
 final class RedirectTarget
 {
@@ -40,8 +44,12 @@ final class RedirectTarget
         return $path . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
     }
 
-    /** Parse and validate a caller-supplied target into path, query, and fragment parts. */
-    public static function sanitize(mixed $candidate): array
+    /**
+     * Parse and validate a caller-supplied target into path, query, and
+     * fragment parts. `$excludedPaths` lists exact paths the result may
+     * never be — the caller's own loop-prone endpoints.
+     */
+    public static function sanitize(mixed $candidate, array $excludedPaths = []): array
     {
         $empty = ['path' => '', 'query' => [], 'fragment' => ''];
         if (!is_string($candidate)) {
@@ -64,7 +72,8 @@ final class RedirectTarget
         } else {
             $path = trim((string)($parts['path'] ?? ''), '/');
         }
-        if ($path === '' || in_array($path, ['login', 'logout'], true)) {
+        $excluded = array_filter(array_map('strval', $excludedPaths));
+        if ($path === '' || in_array($path, $excluded, true)) {
             return $empty;
         }
         if (str_contains($path, '..') || !preg_match('/^[a-z0-9][a-z0-9._\/-]*$/i', $path)) {

@@ -17,9 +17,14 @@ its pass-through default on kernels where the plugin is not loaded.
   display names, free-form roles, and an activation flag.
 - **Automatic session revocation.** The authentication layer computes each
   account's revocation fingerprint from id, username, password hash,
-  activation state, and roles. Every mutation this store performs changes one
-  of those fields, so password changes, deactivation, and role changes revoke
-  existing sessions at the next revalidation without any write-time wiring.
+  activation state, roles, and a monotonic security epoch this store
+  increments on every mutation of those fields. The epoch is what makes
+  revocation a one-way door: without it an exactly-reverting mutation —
+  deactivate then reactivate, demote then restore — would return the
+  fingerprint to a value it already had, and sessions or chains that never
+  validated during the mutation window would silently resurrect. Password
+  changes, deactivation, and role changes revoke existing sessions at the
+  next revalidation without any write-time wiring.
 - **Remember-me token storage.** The plugin owns the `user_remember_tokens`
   table and swaps it in as the remember-me chain store through the documented
   `auth.remember.store` filter, so persistent-login chains share the backup,

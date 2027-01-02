@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name VARCHAR(190) NOT NULL DEFAULT '',
     roles TEXT NOT NULL,
     active TINYINT(1) NOT NULL DEFAULT 1,
+    security_epoch INT UNSIGNED NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL,
     PRIMARY KEY (id),

@@ -122,11 +122,22 @@ entry.
 | `roles`         | no       | authorization role names                     |
 | `active`        | no       | inactive accounts cannot log in              |
 | `data`          | no       | small provider-owned metadata array          |
+| `revocation`    | no       | monotonic seed, see below                    |
 
 The `id` should not change when profile data changes. Session revocation does
 not depend on the id alone: the remembered fingerprint covers the password
-hash, active state, username, and roles. Changing any of them invalidates the
-session at its next revalidation.
+hash, active state, username, roles, and the revocation seed when the
+provider carries one. Changing any of them invalidates the session at its
+next revalidation.
+
+Those fields alone make the fingerprint reversible: mutate and exactly
+revert, and it returns to a value it already had, so sessions and chains that
+never validated during the mutation window silently resurrect. A provider
+whose accounts can mutate must therefore mix in `revocation` — an opaque
+monotonic seed it increments on every mutation of the fingerprinted fields —
+which makes each fingerprint value single-use. Configuration accounts carry
+none because they cannot change at runtime, which is the one case that cannot
+recur.
 
 ## External account providers
 

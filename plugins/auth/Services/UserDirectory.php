@@ -97,13 +97,25 @@ final class UserDirectory
         // The fingerprint covers every revocation-relevant field. Changing a
         // password, disabling the account, or changing its roles must invalidate
         // existing sessions when the periodic revalidation next runs.
-        $fingerprint = substr(hash('sha256', implode("\0", [
+        $inputs = [
             $id,
             $username,
             $passwordHash,
             $active ? '1' : '0',
             implode(',', $roles),
-        ])), 0, 32);
+        ];
+        // A state hash alone is reversible: mutate and exactly revert, and the
+        // fingerprint returns to a value it already had — so sessions and
+        // chains that never validated during the mutation window would
+        // silently resurrect. Providers that can mutate accounts therefore
+        // mix in a monotonic revocation seed which never decreases, making
+        // every fingerprint value single-use. Configuration accounts carry
+        // none because they cannot mutate at runtime, which is exactly the
+        // case that cannot recur.
+        if (array_key_exists('revocation', $entry)) {
+            $inputs[] = (string)(is_scalar($entry['revocation']) ? $entry['revocation'] : '');
+        }
+        $fingerprint = substr(hash('sha256', implode("\0", $inputs)), 0, 32);
 
         return [
             'id' => $id,
