@@ -500,6 +500,28 @@ final class AuthService
         $this->sessions->clearAuthentication();
     }
 
+    /**
+     * The authenticated account home path, or an empty string when no plugin
+     * provides one. Account-management features answer the neutral filter
+     * with their overview path; the answer is validated down to a safe
+     * internal application path here so a malformed or external answer can
+     * never turn the navigation entry or the login page redirect into an
+     * open redirect. An empty answer means the classic world: the menu entry
+     * and the login page keep pointing at this plugin's own session page.
+     */
+    public function accountHomePath(): string
+    {
+        $candidate = pk_apply_filter('auth.account_home.path', '', [
+            'kernel' => $this->kernel,
+            'request' => $this->kernel->request(),
+        ]);
+        if (!is_string($candidate) || trim($candidate) === '') {
+            return '';
+        }
+        $target = RedirectTarget::sanitize($candidate);
+        return (string)($target['path'] ?? '');
+    }
+
     public function csrfToken(): string
     {
         return $this->sessions->csrfToken();

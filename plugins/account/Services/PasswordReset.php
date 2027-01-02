@@ -191,6 +191,12 @@ final class PasswordReset
             return null;
         }
         $this->tokens()->retireAllForAccount($consumed['account_id']);
+        // Pending email changes die with the credential too: they were
+        // issued under the old password's authority, and the classic
+        // takeover sequence — hijack a session, request an address change,
+        // lose the session when the owner recovers — must not leave the
+        // attacker a live completion link past the owner's recovery.
+        (new EmailChangeTokens($this->db))->retireAllForAccount($consumed['account_id']);
         $result = pk_apply_filter('users.account.set_password', null, [
             'kernel' => $this->kernel,
             'id' => $consumed['account_id'],

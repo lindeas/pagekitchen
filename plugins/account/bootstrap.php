@@ -71,6 +71,42 @@ use PageKitchen\Plugins\Account\Controllers\ResetController;
  *   account.reset.success — action: a reset completed and the credential
  *       changed. context: kernel, account_id, email. Sessions and remember
  *       chains revoke passively through the authentication fingerprint.
+ *
+ * Profile and security management (the authenticated flows):
+ *
+ *   account.overview.sections — filter: append extension sections to the
+ *       account overview. value: list of ['id' => slug, 'title' => string,
+ *       'html' => trusted markup]; context: kernel, request, user. This is
+ *       the slot where authentication extensions render two-factor and
+ *       passkey management; their operations live on their own routes.
+ *
+ *   account.profile.validate — filter: add validation errors to the
+ *       display-name update. value: ['errors' => []]; context: kernel,
+ *       request, user, raw_post.
+ *
+ *   account.password.validate — filter: reject the new credential
+ *       (password quality, breach screening). Same shape; rejection never
+ *       consumes the identity proof.
+ *
+ *   account.email_change.validate — filter: reject the requested new
+ *       address. Same shape.
+ *
+ *   account.profile.updated — action: the display name changed.
+ *       context: kernel, account_id
+ *
+ *   account.password.changed — action: the credential changed through the
+ *       authenticated flow. context: kernel, account_id. Other sessions
+ *       and all remember chains revoke passively; the acting session is
+ *       restamped.
+ *
+ *   account.email_change.requested — action: a verification link went to
+ *       the new address. context: kernel, account_id
+ *
+ *   account.email_change.completed — action: the address changed.
+ *       context: kernel, account_id
+ *
+ *   account.sessions.revoked — action: remember chains were revoked.
+ *       context: kernel, account_id, scope ('single' or 'others')
  */
 
 // A reachable registration form needs a visible entry point by default. An
@@ -131,6 +167,52 @@ pk_register_plugin_route('account', 'password-reset', [
         return (new ResetController($kernel))->handle($action);
     },
 ]);
+
+// The authenticated profile and security hub. Access is authenticated, so
+// core redirects anonymous visitors to sign in before the controller ever
+// runs; the email-change completion shares the prefix because the change
+// was authorized by the authenticated session at request time — completing
+// it is bound to that same account, which makes a leaked link useless in
+// anyone else's session.
+pk_register_plugin_route('account', 'account', [
+    'methods' => ['GET', 'POST'],
+    'access' => 'authenticated',
+    'dispatcher' => static function (string $action, array $context): Response {
+        $kernel = $context['kernel'] ?? null;
+        if (!$kernel instanceof Kernel) {
+            return new Response('Account plugin context is unavailable', 500);
+        }
+        return (new \PageKitchen\Plugins\Account\Controllers\ProfileController($kernel))->handle($action);
+    },
+]);
+
+// The overview is the authenticated account home, and the authentication
+// layer owns the site's single identity menu entry: it points here when this
+// filter answers. The answer is conditional on the service probe, never just
+// on the plugin being enabled — a mid-migration or provider-less deployment
+// must fall back to the classic session page rather than redirecting every
+// authenticated visitor into the unavailable notice, which would strand them
+// without even the logout control. An answer another plugin already gave is
+// passed through untouched: two account homes cannot both win, and the first
+// registered provider keeps its claim.
+pk_register_filter('auth.account_home.path', static function (mixed $path, array $context): mixed {
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('account') !== true) {
+        return $path;
+    }
+    if (is_string($path) && trim($path) !== '') {
+        return $path;
+    }
+    $config = (array)$kernel->config()->get('account', []);
+    $profile = is_array($config['profile'] ?? null) ? $config['profile'] : [];
+    if ((bool)($profile['enabled'] ?? true) !== true) {
+        return $path;
+    }
+    if (\PageKitchen\Plugins\Account\Services\Profile::forKernel($kernel) === null) {
+        return $path;
+    }
+    return 'account';
+});
 
 // The recovery entry point belongs on the login page, which is where a
 // locked-out visitor looks for it. The login form's documented link slot

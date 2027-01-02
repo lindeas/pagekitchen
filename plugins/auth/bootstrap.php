@@ -48,16 +48,45 @@ use PageKitchen\Plugins\Auth\Services\RedirectTarget;
  *       in AuthService, not registered here; auth.step_up.success and
  *       auth.step_up.failure are the matching audit events. The README
  *       documents the recent-proof contract consumers share.
+ *
+ * Service filters registered here for sibling features such as the account
+ * plugin's profile management. All per-kernel guarded like every filter in
+ * this plugin:
+ *
+ *   auth.step_up.confirm — filter: confirm a fresh proof of identity.
+ *       value: null; context: kernel, method, proof, ip.
+ *       return: the confirmStepUp result array or the incoming null.
+ *
+ *   auth.step_up.recent — filter: the session's recent step-up stamp.
+ *       value: null; context: kernel, max_age, methods.
+ *
+ *   auth.session.restamp — filter: adopt the new revocation fingerprint in
+ *       the current session after its own credential change.
+ *       value: null; context: kernel, account_id.
+ *
+ *   auth.remember.chains — filter: public-safe remember-chain rows for one
+ *       account's security overview. value: null; context: kernel,
+ *       account_id. return: ['available' => bool, 'chains' => rows,
+ *       'presented' => ?selector] or the incoming null.
+ *
+ *   auth.remember.revoke — filter: revoke one chain, owner-scoped.
+ *       value: null; context: kernel, account_id, selector.
+ *       return: ['revoked' => bool].
+ *
+ *   auth.remember.revoke_others — filter: revoke every chain except the
+ *       presented one. value: null; context: kernel, account_id.
+ *       return: ['revoked' => ?int] — null when the store cannot list.
  */
 
 // A reachable login flow needs a visible entry point by default. An empty
 // configured label disables the entry for sites that place their own link.
-// Authenticated visitors see their display name instead: the same login path
-// then renders the session page with the logout control, so the item doubles
-// as the account menu until a dedicated account plugin exists. The engagement
-// probe matters — resolving the user must never start a session for a
-// cookieless anonymous visitor, or static rendering would pay a session file
-// for every bot and first-time hit.
+// The entry is the site's single identity menu item: anonymous visitors get
+// a login link, authenticated visitors see their display name — pointing at
+// the account home when a plugin provides one through the neutral filter,
+// or at the login path otherwise, whose session page is the fallback
+// account menu. The engagement probe matters — resolving the user must
+// never start a session for a cookieless anonymous visitor, or static
+// rendering would pay a session file for every bot and first-time hit.
 pk_register_filter('navigation.items', static function (array $items, array $context): array {
     $kernel = $context['kernel'] ?? null;
     if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
@@ -67,20 +96,58 @@ pk_register_filter('navigation.items', static function (array $items, array $con
     if ($label === '') {
         return $items;
     }
-    foreach ($items as $item) {
-        if (is_array($item) && trim((string)($item['path'] ?? '')) === 'login') {
-            return $items;
-        }
-    }
     $user = AuthService::forKernel($kernel)->currentUserIfEngaged();
+    $path = 'login';
     if (is_array($user)) {
+        // The identity label is the display name, falling back to the
+        // username exactly like the session page itself does — an account
+        // without a display name must never render as "Log in" while signed in.
         $displayName = trim((string)($user['display_name'] ?? ''));
+        if ($displayName === '') {
+            $displayName = trim((string)($user['username'] ?? ''));
+        }
         if ($displayName !== '') {
             $label = $displayName;
         }
+        $home = AuthService::forKernel($kernel)->accountHomePath();
+        if ($home !== '') {
+            $path = $home;
+        }
     }
-    $items[] = ['label' => $label, 'path' => 'login'];
+    foreach ($items as $item) {
+        if (is_array($item) && trim((string)($item['path'] ?? '')) === $path) {
+            return $items;
+        }
+    }
+    $items[] = ['label' => $label, 'path' => $path];
     return $items;
+});
+
+// The logout control as trusted markup for account-management features.
+// Sign-out is a state-changing POST to this plugin's own route with this
+// plugin's CSRF token, so consumers must never rebuild the form themselves:
+// they embed what this filter renders. The control exists only for an
+// engaged authenticated visitor — rendering it for anyone else would be a
+// meaningless control, and minting the token would start a session for
+// traffic that never had one.
+pk_register_filter('auth.logout.form', static function (mixed $html, array $context): mixed {
+    if (is_string($html) && $html !== '') {
+        // Service-filter discipline like the sibling contracts: a prior
+        // answer wins, because two providers cannot both own the control.
+        return $html;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $html;
+    }
+    $service = AuthService::forKernel($kernel);
+    if (!is_array($service->currentUserIfEngaged())) {
+        return $html;
+    }
+    return $kernel->view()->renderPlugin('auth', 'logout-control', [
+        'csrf_token' => $service->csrfToken(),
+        'url_for' => fn(string $path = ''): string => $kernel->urlFor($path),
+    ]);
 });
 
 pk_register_filter('assets.styles', static function (array $styles, array $context): array {
@@ -157,6 +224,97 @@ pk_register_filter('auth.access', static function (mixed $decision, array $conte
         $decision['redirect'] = '';
     }
     return $decision;
+});
+
+// The step-up and session services as neutral filters, so sibling features
+// never reference this plugin's classes. Same per-kernel guard as auth.user:
+// registration is process-global, and a kernel where this plugin is not
+// loaded must see the pass-through default.
+pk_register_filter('auth.step_up.confirm', static function (mixed $value, array $context): mixed {
+    if (is_array($value)) {
+        return $value;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $value;
+    }
+    $method = is_string($context['method'] ?? null) ? $context['method'] : '';
+    $proof = is_array($context['proof'] ?? null) ? $context['proof'] : [];
+    $ip = is_string($context['ip'] ?? null) ? $context['ip'] : '';
+    return AuthService::forKernel($kernel)->confirmStepUp($method, $proof, $ip);
+});
+
+pk_register_filter('auth.step_up.recent', static function (mixed $value, array $context): mixed {
+    if (is_array($value)) {
+        return $value;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $value;
+    }
+    $maxAge = is_numeric($context['max_age'] ?? null) ? (int)$context['max_age'] : 0;
+    $methods = is_array($context['methods'] ?? null) ? $context['methods'] : [];
+    return AuthService::forKernel($kernel)->recentStepUp($maxAge, $methods);
+});
+
+pk_register_filter('auth.session.restamp', static function (mixed $value, array $context): mixed {
+    if (is_array($value)) {
+        return $value;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $value;
+    }
+    $accountId = is_string($context['account_id'] ?? null) ? $context['account_id'] : '';
+    return AuthService::forKernel($kernel)->restampSession($accountId);
+});
+
+// Remember-chain introspection and revocation for security overviews. The
+// service strips secrets before anything crosses the filter boundary, and
+// revocation is owner-scoped inside the service: a caller can never touch
+// another account's chains, whatever selector it passes.
+pk_register_filter('auth.remember.chains', static function (mixed $value, array $context): mixed {
+    if (is_array($value)) {
+        return $value;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $value;
+    }
+    $accountId = is_string($context['account_id'] ?? null) ? $context['account_id'] : '';
+    $tokens = \PageKitchen\Plugins\Auth\Services\RememberTokens::forKernel($kernel);
+    $chains = $tokens->chainsForAccount($accountId);
+    return [
+        'available' => $chains !== null,
+        'chains' => $chains ?? [],
+        'presented' => $tokens->presentedSelector(),
+    ];
+});
+
+pk_register_filter('auth.remember.revoke', static function (mixed $value, array $context): mixed {
+    if (is_array($value)) {
+        return $value;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $value;
+    }
+    $accountId = is_string($context['account_id'] ?? null) ? $context['account_id'] : '';
+    $selector = is_string($context['selector'] ?? null) ? $context['selector'] : '';
+    return ['revoked' => \PageKitchen\Plugins\Auth\Services\RememberTokens::forKernel($kernel)->revokeChain($accountId, $selector)];
+});
+
+pk_register_filter('auth.remember.revoke_others', static function (mixed $value, array $context): mixed {
+    if (is_array($value)) {
+        return $value;
+    }
+    $kernel = $context['kernel'] ?? null;
+    if (!$kernel instanceof Kernel || $kernel->plugins()?->isLoaded('auth') !== true) {
+        return $value;
+    }
+    $accountId = is_string($context['account_id'] ?? null) ? $context['account_id'] : '';
+    $tokens = \PageKitchen\Plugins\Auth\Services\RememberTokens::forKernel($kernel);
+    return ['revoked' => $tokens->revokeOthersForAccount($accountId, (string)($tokens->presentedSelector() ?? ''))];
 });
 
 pk_register_plugin_route('auth', 'login', [

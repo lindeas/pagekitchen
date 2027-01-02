@@ -163,12 +163,13 @@ braces in output passes them through a variable.
 
 ### The transactional inventory
 
-Four neutral templates ship in `Views/emails/`, each as a text/HTML pair:
+Five neutral templates ship in `Views/emails/`, each as a text/HTML pair:
 
 | Template               | Variables                                                     |
 |------------------------|---------------------------------------------------------------|
 | `registration-welcome` | user_name, verification_url?, login_url?                      |
 | `password-reset`       | user_name, reset_url, expires_hours                           |
+| `email-change`         | user_name, confirm_url, expires_hours                         |
 | `invitation`           | inviter_name, invitation_url, expires_hours, invitation_note? |
 | `security-notice`      | user_name, notice_text, event_time, event_ip?, security_url?  |
 

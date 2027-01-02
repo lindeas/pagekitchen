@@ -36,6 +36,13 @@ namespace PageKitchen\Plugins\Auth\Services;
  *   delete(string $selector): void
  *       Remove one chain — logout, expiry, and theft revocation.
  *
+ *   listForAccount(string $accountId): array
+ *       Every chain one account holds, oldest first — the security
+ *       overview. This method is an additive extension of the original
+ *       contract: consumers probe for it and degrade honestly when an
+ *       older custom store does not implement it, because a missing
+ *       overview must never silently read as "no sessions".
+ *
  *   deleteForAccount(string $accountId): void
  *       Remove every chain of one account — administrative revocation.
  *
@@ -111,6 +118,25 @@ final class RememberStore
             unset($state['chains'][$selector]);
             return [$state, null];
         });
+    }
+
+    /**
+     * Every chain one account holds, oldest first. Powers the security
+     * overview: rows stay in the internal shape here because this store
+     * contract is internal — stripping secrets for presentation is the
+     * consumer's job, not storage's.
+     */
+    public function listForAccount(string $accountId): array
+    {
+        $state = $this->readState();
+        $rows = [];
+        foreach ($state['chains'] as $row) {
+            if ((string)($row['account_id'] ?? '') === $accountId) {
+                $rows[] = $this->normalizeRow($row);
+            }
+        }
+        usort($rows, static fn(array $a, array $b): int => $a['created_at'] <=> $b['created_at']);
+        return $rows;
     }
 
     public function deleteForAccount(string $accountId): void

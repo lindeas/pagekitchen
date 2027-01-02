@@ -1,0 +1,15 @@
+Hello {{user_name}},
+
+Someone requested to change the email address of an account on
+{{site_name}} to this address.
+
+To confirm the change, open this link:
+
+{{confirm_url}}
+
+The link expires in {{expires_hours}} hours and can be used once.
+
+If you did not request this, you can ignore this message — the account
+keeps its current address.
+
+— {{site_name}}

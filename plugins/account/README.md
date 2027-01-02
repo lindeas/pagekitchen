@@ -1,8 +1,8 @@
 # Account plugin
 
-Self-service public account lifecycle. This iteration implements registration
-with email verification and password reset; profile management and account
-lifecycle workflows join the same plugin as their own iterations.
+Self-service public account lifecycle: registration with email verification,
+password reset, and authenticated profile and security management. Account
+lifecycle workflows join the same plugin as their own iteration.
 
 The plugin is a consumer, never an owner: accounts belong to the users
 provider, delivery belongs to the email provider, and spam protection belongs
@@ -115,6 +115,93 @@ The recovery entry point is a "Forgot your password?" link in the login
 form's documented link slot, which hides itself on the authenticated
 session page — exactly the visibility rule recovery needs.
 
+## What profile and security management does
+
+The authenticated half of the lifecycle lives under the `account` prefix.
+Every route requires a valid session — core redirects anonymous visitors to
+sign in — and the overview renders four areas: profile editing, password
+change, email change, and the remembered-sessions security overview, plus
+the extension sections slot where authentication extensions render their
+own management.
+
+**Sensitive operations prove identity again.** Changing the password or
+requesting an email change requires the current password in the form,
+verified through the neutral step-up contract — the session alone must
+never be enough to redefine the credentials it runs under, because a
+hijacked or unattended session is exactly the case the proof exists for.
+Verification costs the same throttled budget as a login attempt, so the
+forms are no password guessing oracle either, and successful proofs clear
+the pair budget just like a login. Display-name editing needs no proof:
+it is presentation, not security.
+
+**Password change** validates the new credential against the shared policy
+and the extension filter, then applies it through the provider. Revocation
+is layered: the change alters the authentication fingerprint, so every
+other session dies at its next revalidation and every remember chain at
+its next presentation — while the acting session adopts the new fingerprint
+through the restamp contract, because signing out the user who just proved
+their identity is nonsense. The current browser's remember chain dies with
+the rest: passive revocation cannot tell chains apart, and re-establishing
+persistence is one checkbox at the next sign-in.
+
+**Email change is verification-first.** The request stores a pending change
+and mails a single-use verification link to the *new* address; the account
+keeps its old address until the link completes. Three disciplines shape the
+flow:
+
+- **No existence disclosure.** Whether the new address is already taken is
+  never judged at request time — an authenticated form answering "taken"
+  would be an account-existence oracle for any address anyone types, and
+  registration's non-enumeration would be pointless the moment this form
+  leaked it. The verification mail goes to the claimed address regardless,
+  which the requester cannot read, so they learn nothing. Uniqueness is
+  enforced at completion instead, where the completer has already proven
+  control of the mailbox and the answer reveals nothing they could not
+  infer.
+- **Scanner-safe completion.** The link renders a deliberate confirmation
+  page — mail scanners follow links and must never consume the token — and
+  only the confirming POST consumes it, atomically. Completion is bound to
+  the account the change belongs to: a leaked link is useless in anyone
+  else's session.
+- **Retirement cascades.** A password change or a completed password reset
+  retires every pending change for the account. The classic takeover
+  sequence is "hijack a session, request an address change, lose the
+  session when the owner recovers" — the attacker must not keep a live
+  completion link past the owner's recovery. A completed change also mails
+  a security notice to the old address, because the recovery address is
+  the key to the account and its owner must know it moved.
+
+**The security overview** lists the account's remember-me chains — when each
+was created and last used, with the current browser's chain labeled — and
+revokes them individually or all-but-this-device. The list is cross-device
+proof of "where am I signed in": a chain the owner does not recognize is
+revoked in one click, which matters because remember chains are the only
+persistent authentication the model has. Revocation is owner-scoped inside
+the auth service, so the form can never touch another account's chains,
+whatever selector is submitted. When the backing store cannot list chains
+the section says so honestly — it never renders a false empty.
+
+**Signing out lives here too.** The sessions section embeds the logout
+control through the authentication layer's `auth.logout.form` filter,
+because the form posts to that layer's own route with its own CSRF token
+and only that layer may build it. Pass-through empty means no
+authentication layer answers and no control renders.
+
+**The menu entry is the identity entry.** This plugin adds no navigation
+item of its own. Instead it answers the authentication layer's
+`auth.account_home.path` filter with the overview path — but only when the
+profile service genuinely resolves on the kernel. The authentication layer
+then points its single identity menu item here for authenticated visitors
+and redirects them from the login page to the overview. The conditional
+answer is the degradation contract: a mid-migration or provider-less
+deployment falls back to the classic session page rather than stranding
+signed-in visitors on the unavailable notice without even a logout control.
+
+**Extension slots.** `account.overview.sections` appends trusted sections to
+the overview; this is where the auth-methods plugin renders two-factor and
+passkey management. Sections are trusted plugin markup like the login form
+slots, and extension operations live on the extending plugin's own routes.
+
 ## Verification tokens
 
 Tokens are random 256-bit values carried in the link. The database stores
@@ -149,6 +236,13 @@ Hard dependencies, probed per kernel rather than assumed:
   migration carrying only the verification table leaves registration working
   while reset stays unavailable.
 
+The profile flow shares the database, provider, and token-table probes but
+deliberately not the mail probe: only the email-change section needs
+delivery, so mail outage degrades that one section with an honest note
+while password and session management keep working. Authentication itself
+is never probed — a deployment without it simply never has an authenticated
+session, so the routes stay unreachable on their own.
+
 `register.enabled => false` renders the same unavailable notice, and an empty
 `navigation_label` removes the menu entry for sites that place their own
 link. The navigation entry also hides itself for authenticated visitors.
@@ -168,10 +262,19 @@ operator disabling recovery during abuse expects the whole feature off.
 | `register/verify`         | GET       | email verification completion        |
 | `password-reset`          | GET, POST | reset request form and submission    |
 | `password-reset/confirm`  | GET, POST | reset completion form and submission |
+| `account`                 | GET       | profile and security overview        |
+| `account/profile`         | POST      | display-name update                  |
+| `account/password`        | POST      | password change                      |
+| `account/email`           | POST      | email-change request                 |
+| `account/email-confirm`   | GET, POST | email-change completion              |
+| `account/sessions`        | POST      | remember-chain revocation            |
 
-All are public and render `noindex,nofollow`. Successful submissions
-redirect post/redirect/get so a refresh cannot resubmit. Verification and
-reset completion success pages link to the sign-in page.
+The registration and reset routes are public and render `noindex,nofollow`.
+Successful submissions redirect post/redirect/get so a refresh cannot
+resubmit. Verification and reset completion success pages link to the
+sign-in page. The `account` routes are `authenticated` — anonymous visitors
+redirect to sign in before the controller runs — and render
+`noindex,nofollow` as well.
 
 ## Configuration
 
@@ -202,6 +305,8 @@ See `config.example.php` for the annotated reference.
 | `reset.throttle_window`             | `3600`             | sliding window seconds        |
 | `reset.throttle_max_entries`        | `1000`             | store size cap                |
 | `reset.throttle_file`               | in `data/account/` | store location                |
+| `profile.enabled`                   | `true`             | master switch                 |
+| `profile.email_token_ttl`           | `86400`            | email-change link lifetime    |
 
 Details:
 
@@ -258,6 +363,15 @@ re-populate minus the passwords and the CSRF token.
 | `account.reset.completion.form.*`   | filter | completion-form slots, same trio              |
 | `account.reset.requested`           | action | reset mail sent; account_id, email            |
 | `account.reset.success`             | action | credential replaced; account_id, email        |
+| `account.overview.sections`         | filter | append extension sections to the overview     |
+| `account.profile.validate`          | filter | add display-name validation errors            |
+| `account.profile.updated`           | action | display name changed; account_id              |
+| `account.password.validate`         | filter | reject the new credential                     |
+| `account.password.changed`          | action | credential changed in the profile; account_id |
+| `account.email_change.validate`     | filter | reject the requested new address              |
+| `account.email_change.requested`    | action | verification link sent; account_id            |
+| `account.email_change.completed`    | action | the address changed; account_id               |
+| `account.sessions.revoked`          | action | chains revoked; account_id, scope             |
 
 `account.register.validate` receives `['errors' => []]` as its value and
 context `kernel`, `request`, `email`, `raw_post`. Extension errors are input
@@ -267,20 +381,33 @@ account existence.
 `account.reset.completion.validate` is where password quality and breach
 screening live. Its errors are input validation and may surface; a rejection
 never burns the reset link, so the owner can simply pick a better password.
+`account.password.validate` is the same slot for the authenticated change.
+
+`account.overview.sections` receives and returns a list of section arrays
+`['id' => slug, 'title' => string, 'html' => trusted markup]`; the context
+carries `kernel`, `request`, and `user`. Malformed entries drop rather than
+breaking the page, output is never escaped because only trusted plugins can
+render it, and the markup rules are the login slots': inline, self-contained,
+no document-level scripts.
 
 Contracts consumed (documented in their own plugins' READMEs):
 `users.account.find`, `users.account.find_email`, `users.account.find_id`,
 `users.account.create`, `users.account.set_password`,
-`users.account.set_active`, `users.account.list`, `email.send`,
-`database.connection`, `antispam.gate`, `antispam.screen`, `auth.user`.
+`users.account.set_active`, `users.account.update_profile`,
+`users.account.list`, `email.send`,
+`database.connection`, `antispam.gate`, `antispam.screen`, `auth.user`,
+`auth.step_up.confirm`, `auth.session.restamp`, `auth.remember.chains`,
+`auth.remember.revoke`, `auth.remember.revoke_others`, `auth.logout.form`.
+The plugin answers `auth.account_home.path` (documented in the auth README)
+with its overview path when the profile service resolves.
 
 ## Operations
 
 The throttle files default below `data/account/` and must stay inside the private data directory; the path boundary rejects anything that escapes it.
 
-The plugin owns the `account_email_verifications` and
-`account_password_resets` tables. Migrations ship in
-`database/migrations/` and apply through the neutral runner:
+The plugin owns the `account_email_verifications`,
+`account_password_resets`, and `account_email_changes` tables. Migrations
+ship in `database/migrations/` and apply through the neutral runner:
 
 ```bash
 php scripts/migrate.php --apply

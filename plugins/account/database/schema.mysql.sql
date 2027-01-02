@@ -29,3 +29,16 @@ CREATE TABLE IF NOT EXISTS account_password_resets (
     KEY account_password_resets_account (account_id),
     KEY account_password_resets_expires (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS account_email_changes (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    account_id INT UNSIGNED NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    new_email VARCHAR(254) NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    expires_at INT UNSIGNED NOT NULL,
+    used TINYINT(1) NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY account_email_changes_token (token_hash),
+    KEY account_email_changes_account (account_id),
+    KEY account_email_changes_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -33,14 +33,54 @@ enabled, but nobody can log in until an account provider exists. Configuration
 details belong to the plugin file, never to a plugin section in the main
 config file.
 
-The automatic navigation entry reflects the authentication state: anonymous
-visitors see the configured `Log in` label, authenticated ones their display
-name linking to the same login path, which renders the session page and
-logout form for them. This is safe for static rendering because resolution is
-engagement-aware — a request with no active session and no session cookie
-cannot carry authentication state, so it never pays an identity check or a
-session file. First-time and cookieless visitors therefore cost exactly what
-they cost without authentication enabled.
+The automatic navigation entry is the site's single identity menu item.
+Anonymous visitors see the configured `Log in` label linking to the login
+page. Authenticated visitors see their display name — falling back to the
+username — linking to the account home when a plugin provides one through
+`auth.account_home.path`, or to the login path otherwise, which renders the
+session page and logout form for them as the fallback account menu. An
+authenticated visitor asking for the login page redirects to the account
+home when one answers, the same way most platforms behave. This is safe for
+static rendering because resolution is engagement-aware — a request with no
+active session and no session cookie cannot carry authentication state, so
+it never pays an identity check or a session file. First-time and cookieless
+visitors therefore cost exactly what they cost without authentication
+enabled.
+
+### The account home contract
+
+Account-management features answer one filter with their overview path:
+
+```php
+pk_register_filter('auth.account_home.path', static function (mixed $path, array $context): mixed {
+    // Answer only when the feature is genuinely operable on this kernel —
+    // a degraded deployment must fall back to the classic session page
+    // rather than strand authenticated visitors on an unavailable notice.
+    return $operable ? 'account' : $path;
+});
+```
+
+The answer is validated down to a safe internal application path before
+anyone uses it: external or protocol-relative answers, malformed input, and
+the authentication endpoints themselves are refused and read as no answer.
+An empty pass-through means the classic world — the navigation entry and
+the login page keep pointing at this plugin's own session page. The account
+plugin is the reference consumer: it answers only when its profile service
+resolves, so a mid-migration deployment degrades instead of redirecting
+authenticated visitors into the unavailable notice, which would strand them
+without even the logout control.
+
+### The logout control for account features
+
+Signing out is a state-changing POST to this plugin's `logout` route with
+this plugin's session CSRF token, so consumers must never rebuild the form
+themselves. The `auth.logout.form` filter renders it as trusted markup —
+the same partial the session page itself uses — for an engaged authenticated
+visitor, and passes its input through untouched for anyone else, because a
+logout control without a session is meaningless and minting the token would
+start a session for traffic that never had one. Account-management pages
+embed whatever the filter returns; pass-through empty simply renders no
+control.
 
 ## Configuration-backed accounts
 
@@ -240,9 +280,17 @@ editing the neutral plugin.
 | `auth.account.find_id`      | filter | look up an account by stable id          |
 | `auth.remember.store`       | filter | replace remember-me token storage        |
 | `auth.remember.theft`       | action | observe cloned-cookie chain revocation   |
+| `auth.remember.chains`      | filter | list one account's chains for overviews  |
+| `auth.remember.revoke`      | filter | revoke one chain, owner-scoped           |
+| `auth.remember.revoke_others` | filter | revoke all but the presented chain     |
 | `auth.step_up.verify`       | filter | verify a non-password step-up proof      |
+| `auth.step_up.confirm`      | filter | confirm a fresh proof of identity        |
+| `auth.step_up.recent`       | filter | read the session's recent proof stamp    |
 | `auth.step_up.success`      | action | observe a completed step-up proof        |
 | `auth.step_up.failure`      | action | observe a failed or throttled step-up    |
+| `auth.session.restamp`      | filter | adopt the new fingerprint after change   |
+| `auth.account_home.path`    | filter | provide the authenticated account home   |
+| `auth.logout.form`          | filter | render the logout control as markup      |
 
 `auth.login.pre_auth` receives and returns `['errors' => []]`; the first
 error is shown and the password is not checked. Rejecting a sign-in
@@ -291,6 +339,36 @@ trusted workflow that successfully changes the current account's password,
 call `restampSession($accountId)` so the acting user is not logged out at the
 next revalidation. Do not call it as a general refresh routine: using it
 after somebody else's change would weaken revocation.
+
+### Neutral consumption for sibling plugins
+
+Plugins must not reference this plugin's classes, so everything a sibling
+feature needs is also exposed as per-kernel-guarded filters. Where the
+plugin is not loaded — or no filter answers — the pass-through `null` comes
+back and consumers degrade to their clean-skip path:
+
+| Filter                        | Context              | Returns                           |
+|-------------------------------|----------------------|-----------------------------------|
+| `auth.step_up.confirm`        | method, proof, ip    | the confirmStepUp result array    |
+| `auth.step_up.recent`         | max_age, methods     | the stamp or null                 |
+| `auth.session.restamp`        | account_id           | the restamped public user or null |
+| `auth.remember.chains`        | account_id           | overview array, see below         |
+| `auth.remember.revoke`        | account_id, selector | `['revoked' => bool]`             |
+| `auth.remember.revoke_others` | account_id           | `['revoked' => ?int]`             |
+
+`auth.remember.chains` returns `['available' => bool, 'chains' => rows,
+'presented' => ?selector]`. Rows are public-safe — selector, created_at,
+last_used_at, expires_at — because validator hashes and the revocation
+fingerprint never leave the service. `available` is false when the backing
+store predates the listing half of the store contract: a store that cannot
+list must read as "overview unavailable", never as a false empty, because
+"no sessions anywhere" would be a security-relevant lie. Revocation is
+owner-scoped inside the service — a selector that belongs to another
+account revokes nothing — so consumers can pass user input straight through.
+`revoke_others` keeps the chain the current request presents and reports
+null rather than a count when the store cannot list, because partial
+revocation presented as complete is worse than none. The account plugin's
+security overview is the reference consumer.
 
 `auth.login.pre_auth`, `auth.login.approve`, and `auth.login.success` receive
 `form_data` with the username and remember-me choice but no password. They
@@ -372,7 +450,10 @@ concurrent readers only ever see complete documents. Database-backed products re
 returns an object implementing the documented contract: `find`, `create`,
 `rotate` (atomic compare-and-swap reporting whether it applied), `delete`,
 `deleteForAccount`, and `prune`. The bundled `users` plugin is the reference
-implementation. A partial implementation disables the feature rather than
+implementation. A later additive extension adds `listForAccount` for the
+security overview; it is deliberately not part of the mandatory completeness
+probe, because requiring it would reject every existing custom store.
+Consumers probe for the method and degrade honestly when it is missing. A partial implementation disables the feature rather than
 rotating half-way, and storage failures refuse authentication without
 deleting anything, because a storage hiccup must never become mass token
 loss. Successful resumption fires `auth.login.success` with the source

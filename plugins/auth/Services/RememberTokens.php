@@ -263,6 +263,119 @@ final class RememberTokens
         }
     }
 
+    /**
+     * The selector the current request presents, or null. The overview uses
+     * it to label "this device": a selector is a lookup key, not a secret —
+     * the validator is the credential — so exposing it to the chain's owner
+     * is safe.
+     */
+    public function presentedSelector(): ?string
+    {
+        $parsed = $this->parseCookie($_COOKIE[$this->cookieName()] ?? '');
+        return $parsed !== null ? $parsed[0] : null;
+    }
+
+    /**
+     * Public-safe chain rows for one account's security overview, oldest
+     * first: selector, created_at, last_used_at, expires_at. Secrets never
+     * cross this boundary — neither validator hashes nor the revocation
+     * fingerprint leave the service. Returns null when the backing store
+     * predates the listing half of the contract, because a store that
+     * cannot list must surface as "overview unavailable", never as a false
+     * empty — a missing overview reading as "no sessions anywhere" is a
+     * security-relevant lie.
+     */
+    public function chainsForAccount(string $accountId): ?array
+    {
+        if (!$this->enabled || trim($accountId) === '') {
+            return null;
+        }
+        $store = $this->store();
+        if (!method_exists($store, 'listForAccount')) {
+            return null;
+        }
+        try {
+            $rows = $store->listForAccount($accountId);
+        } catch (\Throwable) {
+            // Storage failure is temporary unavailability, not an empty list.
+            return null;
+        }
+        $public = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $public[] = [
+                'selector' => (string)($row['selector'] ?? ''),
+                'created_at' => (int)($row['created_at'] ?? 0),
+                'last_used_at' => (int)($row['last_used_at'] ?? 0),
+                'expires_at' => (int)($row['expires_at'] ?? 0),
+            ];
+        }
+        return $public;
+    }
+
+    /**
+     * Revoke one chain, scoped to its owner: the selector must belong to
+     * the account or nothing happens. The ownership check is the security
+     * boundary — consumers pass user input as the selector, and a missing
+     * check would let any authenticated account revoke any other account's
+     * chains by guessing or leaking a selector.
+     */
+    public function revokeChain(string $accountId, string $selector): bool
+    {
+        if (!$this->enabled) {
+            return false;
+        }
+        $selector = trim($selector);
+        if (!preg_match('/^[0-9a-f]{24}$/', $selector)) {
+            return false;
+        }
+        try {
+            $chain = $this->store()->find($selector);
+            if (!is_array($chain) || (string)($chain['account_id'] ?? '') !== trim($accountId)) {
+                return false;
+            }
+            $this->store()->delete($selector);
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Revoke every chain one account holds except the keeper, typically the
+     * presented one — the "sign out other devices" action. Returns the
+     * number of chains revoked. Requires the listing half of the store
+     * contract; a store without it reports failure rather than guessing,
+     * because partial revocation presented as complete is worse than none.
+     */
+    public function revokeOthersForAccount(string $accountId, string $keepSelector = ''): ?int
+    {
+        if (!$this->enabled) {
+            return null;
+        }
+        $store = $this->store();
+        if (!method_exists($store, 'listForAccount')) {
+            return null;
+        }
+        $accountId = trim($accountId);
+        $revoked = 0;
+        try {
+            foreach ((array)$store->listForAccount($accountId) as $row) {
+                $selector = is_array($row) ? (string)($row['selector'] ?? '') : '';
+                if ($selector === '' || $selector === $keepSelector) {
+                    continue;
+                }
+                $store->delete($selector);
+                $revoked++;
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+        return $revoked;
+    }
+
     /** Administrative revocation of every chain one account holds. */
     public function revokeAccount(string $accountId): void
     {

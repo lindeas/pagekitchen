@@ -117,6 +117,25 @@ final class UserRememberStore
         $stmt->execute([$selector]);
     }
 
+    /**
+     * Every chain one account holds, oldest first — the security-overview
+     * half of the store contract. Rows keep the internal shape; stripping
+     * secrets for presentation is the consumer's job.
+     */
+    public function listForAccount(string $accountId): array
+    {
+        if (!preg_match('/^\d+$/', $accountId)) {
+            return [];
+        }
+        $stmt = $this->db->prepare('SELECT * FROM user_remember_tokens WHERE account_id = ? ORDER BY created_at ASC');
+        $stmt->execute([(int)$accountId]);
+        $rows = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $rows[] = $this->normalizeRow($row);
+        }
+        return $rows;
+    }
+
     public function deleteForAccount(string $accountId): void
     {
         if (!preg_match('/^\d+$/', $accountId)) {

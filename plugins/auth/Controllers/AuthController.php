@@ -31,6 +31,17 @@ final class AuthController
         $method = $request?->method ?? 'GET';
         $user = $service->currentUser();
         if ($method !== 'POST') {
+            // The bare session page exists only as the fallback account menu.
+            // When a plugin provides a real account home, an authenticated
+            // visitor asking for the login page belongs there instead — the
+            // same way most platforms behave. The home answer is already
+            // validated down to a safe internal path by the service.
+            if ($user !== null) {
+                $home = $service->accountHomePath();
+                if ($home !== '') {
+                    return new Response('', 303, ['Location' => $this->kernel->urlFor($home)] + $this->kernel->securityHeaders());
+                }
+            }
             return $this->renderLogin($service, $user);
         }
 
@@ -153,8 +164,16 @@ final class AuthController
             $captchaWidget = is_string($widget) ? $widget : '';
         }
 
+        $logoutControl = '';
+        if ($user !== null) {
+            $logoutControl = $this->kernel->view()->renderPlugin('auth', 'logout-control', [
+                'csrf_token' => $service->csrfToken(),
+                'url_for' => fn(string $path = ''): string => $this->kernel->urlFor($path),
+            ]);
+        }
         $content = $this->kernel->view()->renderPlugin('auth', 'login', [
             'user' => $user,
+            'logout_control' => $logoutControl,
             'notice' => $notice,
             'notice_type' => $status >= 400 ? 'error' : 'info',
             'username' => $username,

@@ -516,9 +516,11 @@ ok(($rotatedCookie['value'] ?? '') !== '' && hash_equals((string)($rotated['vali
 $idleRoot = makeAuthApp(true, ['auth'], $remConfig);
 $idleLogin = Kernel::boot($idleRoot);
 remLogin($idleLogin, true, '203.0.113.79');
-$idleEmission = end(RememberTokens::forKernel($idleLogin)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($idleLogin)->emittedCookies();
+$idleEmission = end($emittedList) ?: [];
 $idleCookieName = RememberTokens::forKernel($idleLogin)->cookieName();
-$idleHashBefore = (string)(reset(remChains($idleRoot))['validator_hash'] ?? '');
+$idleChains = remChains($idleRoot);
+$idleHashBefore = (string)(reset($idleChains)['validator_hash'] ?? '');
 $_COOKIE[$idleCookieName] = (string)$idleEmission['value'];
 $_SESSION['pagekitchen_auth']['last_activity'] = time() - 7201;
 $idleProbe = Kernel::boot($idleRoot);
@@ -526,7 +528,8 @@ $idleProbe->handle(new Request('GET', '/', [], [], []));
 $idleUser = pk_apply_filter('auth.user', null, ['kernel' => $idleProbe]);
 ok(is_array($idleUser) && ($idleUser['username'] ?? '') === 'remuser', 'idle expiry resumes transparently through the chain in the same request');
 ok(($_SESSION['pagekitchen_auth']['source'] ?? '') === 'remember', 'transparently resumed session records the remember source');
-$idleRow = reset(remChains($idleRoot)) ?: [];
+$idleChains = remChains($idleRoot);
+$idleRow = reset($idleChains) ?: [];
 ok(($idleRow['validator_hash'] ?? '') !== $idleHashBefore, 'transparent resume rotates the chain exactly once');
 
 // The race window: a stale tab replaying the pre-rotation validator inside
@@ -556,7 +559,8 @@ $theftKernel->handle(new Request('GET', '/', [], [], []));
 $theftUser = pk_apply_filter('auth.user', null, ['kernel' => $theftKernel]);
 ok($theftUser === null, 'cloned cookie never authenticates');
 ok(remChains($remRoot) === [], 'cloned cookie revokes the whole chain');
-$theftEmission = end(RememberTokens::forKernel($theftKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($theftKernel)->emittedCookies();
+$theftEmission = end($emittedList) ?: [];
 ok(($theftEmission['value'] ?? 'x') === '', 'theft response expires the browser cookie');
 ok(count($theftEvents) === 1, 'theft detection fires the security event once');
 $theftContext = $theftEvents[0] ?? [];
@@ -569,13 +573,15 @@ $zeroGraceConfig['remember'] = ['rotation_grace' => 0];
 $zeroRoot = makeAuthApp(true, ['auth'], $zeroGraceConfig);
 $zeroKernel = Kernel::boot($zeroRoot);
 remLogin($zeroKernel, true, '203.0.113.72');
-$zeroEmission = end(RememberTokens::forKernel($zeroKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($zeroKernel)->emittedCookies();
+$zeroEmission = end($emittedList) ?: [];
 $zeroCookieName = RememberTokens::forKernel($zeroKernel)->cookieName();
 remBrowserRestart();
 $_COOKIE[$zeroCookieName] = (string)$zeroEmission['value'];
 $zeroRotate = Kernel::boot($zeroRoot);
 $zeroRotate->handle(new Request('GET', '/', [], [], []));
-$zeroRow = reset(remChains($zeroRoot)) ?: [];
+$zeroChains = remChains($zeroRoot);
+$zeroRow = reset($zeroChains) ?: [];
 ok(count(remChains($zeroRoot)) === 1 && ($zeroRow['previous_validator_hash'] ?? '') !== '', 'zero-grace chain rotates on first consumption');
 remBrowserRestart();
 $_COOKIE[$zeroCookieName] = (string)$zeroEmission['value'];
@@ -588,7 +594,8 @@ ok(remChains($zeroRoot) === [], 'replayed pre-rotation validator revokes the cha
 $expiryRoot = makeAuthApp(true, ['auth'], $remConfig);
 $expiryKernel = Kernel::boot($expiryRoot);
 remLogin($expiryKernel, true, '203.0.113.73');
-$expiryEmission = end(RememberTokens::forKernel($expiryKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($expiryKernel)->emittedCookies();
+$expiryEmission = end($emittedList) ?: [];
 $expiryFile = $expiryRoot . '/data/auth/remember-tokens.json';
 $expiryState = json_decode((string)file_get_contents($expiryFile), true);
 foreach (array_keys($expiryState['chains'] ?? []) as $sel) {
@@ -609,7 +616,8 @@ ok(remChains($expiryRoot) === [], 'expired chain deletes itself at presentation'
 $revokeRoot = makeAuthApp(true, ['auth'], $remConfig);
 $revokeKernel = Kernel::boot($revokeRoot);
 remLogin($revokeKernel, true, '203.0.113.74');
-$revokeEmission = end(RememberTokens::forKernel($revokeKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($revokeKernel)->emittedCookies();
+$revokeEmission = end($emittedList) ?: [];
 $revokeCookieName = RememberTokens::forKernel($revokeKernel)->cookieName();
 $changedConfig = $remConfig;
 $changedConfig['users']['remuser']['password_hash'] = password_hash('a wholly new passphrase', PASSWORD_BCRYPT, ['cost' => 4]);
@@ -628,7 +636,8 @@ $logoutKernel = Kernel::boot($logoutRoot);
 remLogin($logoutKernel, true, '203.0.113.75');
 ok(count(remChains($logoutRoot)) === 1, 'logout fixture starts with one chain');
 $logoutCookieName = RememberTokens::forKernel($logoutKernel)->cookieName();
-$logoutCookie = (string)(end(RememberTokens::forKernel($logoutKernel)->emittedCookies())['value'] ?? '');
+$emittedList = RememberTokens::forKernel($logoutKernel)->emittedCookies();
+$logoutCookie = (string)(end($emittedList)['value'] ?? '');
 // Test cookies do not propagate themselves: the browser jar carries the
 // emitted token into every later request, including the logout POST.
 $_COOKIE[$logoutCookieName] = $logoutCookie;
@@ -647,7 +656,8 @@ ok(pk_apply_filter('auth.user', null, ['kernel' => $afterLogoutKernel]) === null
 $explicitRoot = makeAuthApp(true, ['auth'], $remConfig);
 $explicitKernel = Kernel::boot($explicitRoot);
 remLogin($explicitKernel, true, '203.0.113.76');
-$explicitEmission = end(RememberTokens::forKernel($explicitKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($explicitKernel)->emittedCookies();
+$explicitEmission = end($emittedList) ?: [];
 $explicitCookieName = RememberTokens::forKernel($explicitKernel)->cookieName();
 remBrowserRestart();
 $_COOKIE[$explicitCookieName] = (string)$explicitEmission['value'];
@@ -683,7 +693,8 @@ $garbageCookieName = RememberTokens::forKernel($garbageKernel)->cookieName();
 $_COOKIE[$garbageCookieName] = 'total garbage not a token';
 $garbageKernel->handle(new Request('GET', '/', [], [], []));
 $garbageUser = pk_apply_filter('auth.user', null, ['kernel' => $garbageKernel]);
-$garbageEmission = end(RememberTokens::forKernel($garbageKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($garbageKernel)->emittedCookies();
+$garbageEmission = end($emittedList) ?: [];
 ok($garbageUser === null && ($garbageEmission['value'] ?? 'x') === '', 'malformed cookie never authenticates and expires quietly');
 unset($_COOKIE[$garbageCookieName]);
 
@@ -694,7 +705,8 @@ unset($_COOKIE[$garbageCookieName]);
 $throttleRoot = makeAuthApp(true, ['auth'], $remConfig);
 $throttleKernel = Kernel::boot($throttleRoot);
 remLogin($throttleKernel, true, '203.0.113.90');
-$throttleEmission = end(RememberTokens::forKernel($throttleKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($throttleKernel)->emittedCookies();
+$throttleEmission = end($emittedList) ?: [];
 $throttleCookieName = RememberTokens::forKernel($throttleKernel)->cookieName();
 for ($i = 0; $i < 2; $i++) {
     $failPage = $throttleKernel->handle(new Request('GET', '/login', [], [], ['REMOTE_ADDR' => '203.0.113.90']));
@@ -727,7 +739,8 @@ ok($passwordAttempt->status() === 429, 'remember-me resumption does not clear th
 $tornRoot = makeAuthApp(true, ['auth'], $remConfig);
 $tornKernel = Kernel::boot($tornRoot);
 remLogin($tornKernel, true, '203.0.113.80');
-$tornEmission = end(RememberTokens::forKernel($tornKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($tornKernel)->emittedCookies();
+$tornEmission = end($emittedList) ?: [];
 $tornCookieName = RememberTokens::forKernel($tornKernel)->cookieName();
 file_put_contents($tornRoot . '/data/auth/remember-tokens.json', '{"chains":{"incomplete":');
 remBrowserRestart();
@@ -961,7 +974,8 @@ if (session_status() === PHP_SESSION_ACTIVE && is_array($_SESSION['pagekitchen_a
 $remStepRoot = makeAuthApp(true, ['auth'], $remConfig);
 $remStepKernel = Kernel::boot($remStepRoot);
 remLogin($remStepKernel, true, '203.0.113.130');
-$remStepEmission = end(RememberTokens::forKernel($remStepKernel)->emittedCookies()) ?: [];
+$emittedList = RememberTokens::forKernel($remStepKernel)->emittedCookies();
+$remStepEmission = end($emittedList) ?: [];
 $remStepCookieName = RememberTokens::forKernel($remStepKernel)->cookieName();
 remBrowserRestart();
 $_COOKIE[$remStepCookieName] = (string)$remStepEmission['value'];
@@ -1645,6 +1659,103 @@ ok($brokenSlotPage->status() === 200 && !str_contains($brokenSlotPage->body(), '
 ok(!str_contains($brokenSlotPage->body(), 'Array'), 'a malformed slot array is never echoed into the page');
 
 clearAuthSessionState();
+// --- Chain introspection and revocation against the file-backed store ---------------------
+// The account plugin's security overview consumes these methods through the
+// neutral filters; here they are pinned against the file-backed default
+// store, which the account suite never exercises because the users plugin
+// always swaps in the database store there. Chains are issued through the
+// service API directly rather than the login flow, because the sections
+// above register poisonous hooks that cannot be withdrawn — the login flow
+// is already pinned end to end in the sections before them.
+$listRoot = makeAuthApp(true, ['auth'], $remConfig);
+$listKernel = Kernel::boot($listRoot);
+// Plugins load lazily on the first request; the filter guards read the
+// manager, so the boot must handle one before any filter probing.
+$listKernel->handle(new Request('GET', '/', [], [], []));
+$listTokens = RememberTokens::forKernel($listKernel);
+$listAccount = ['id' => 'rem-id', 'fingerprint' => str_repeat('ab', 16)];
+$listTokens->issue($listAccount);
+$listTokens->issue($listAccount);
+// Issuing twice from one service deletes no rows: nothing is ever presented
+// in these requests, so both chains coexist as two devices would.
+$fileRows = remChains($listRoot);
+ok(count($fileRows) === 2, 'two issued chains coexist in the file store');
+
+$listChains = $listTokens->chainsForAccount('rem-id');
+ok(is_array($listChains) && count($listChains) === 2, 'chainsForAccount lists both file-backed chains');
+$firstRow = is_array($listChains) ? ($listChains[0] ?? []) : [];
+ok(isset($firstRow['selector'], $firstRow['created_at'], $firstRow['last_used_at'], $firstRow['expires_at']), 'public chain rows carry the overview fields');
+ok(!isset($firstRow['validator_hash']) && !isset($firstRow['fingerprint']) && !isset($firstRow['account_id']), 'public chain rows strip secrets and internals');
+ok($listTokens->chainsForAccount('') === null, 'an empty account id lists nothing');
+
+// Owner scoping: a chain never dies for the wrong account id.
+$fileSelectors = array_values(array_map(static fn(array $row): string => (string)$row['selector'], $fileRows));
+$firstListSelector = $fileSelectors[0] ?? '';
+$secondListSelector = $fileSelectors[1] ?? '';
+ok($listTokens->revokeChain('someone-else', $firstListSelector) === false, 'revocation with the wrong owner refuses');
+ok(count((array)$listTokens->chainsForAccount('rem-id')) === 2, 'a refused revocation changes nothing');
+ok($listTokens->revokeChain('rem-id', $firstListSelector) === true, 'owner-scoped revocation succeeds');
+ok(count((array)$listTokens->chainsForAccount('rem-id')) === 1, 'exactly the one chain is gone');
+
+// Revoking others keeps only the keeper.
+$revokeCount = $listTokens->revokeOthersForAccount('rem-id', $secondListSelector);
+$remaining = array_map(static fn(array $row): string => (string)$row['selector'], (array)$listTokens->chainsForAccount('rem-id'));
+ok($revokeCount === 0 && $remaining === [$secondListSelector], 'revoking others keeps the presented chain');
+
+// The filter contract strips through the same boundary.
+$filterResult = pk_apply_filter('auth.remember.chains', null, ['kernel' => $listKernel, 'account_id' => 'rem-id']);
+ok(is_array($filterResult) && ($filterResult['available'] ?? false) === true && count((array)$filterResult['chains']) === 1, 'the chains filter answers with the available overview');
+$noAuthKernel = Kernel::boot(makeAuthApp(true, [], $remConfig));
+$noAuthKernel->handle(new Request('GET', '/', [], [], []));
+$noAuthResult = pk_apply_filter('auth.remember.chains', null, ['kernel' => $noAuthKernel, 'account_id' => 'rem-id']);
+ok($noAuthResult === null, 'the chains filter passes through where auth is not loaded');
+
+// --- The account home contract -----------------------------------------------------------
+// Registered last because the stub filter cannot be unregistered: everything
+// above already proved the listener-free classic world, including the
+// authenticated session page rendering on the login path.
+
+$homelessKernel = Kernel::boot(makeAuthApp(true, ['auth'], $baseAuthConfig));
+$homelessKernel->handle(new Request('GET', '/', [], [], []));
+ok(AuthService::forKernel($homelessKernel)->accountHomePath() === '', 'no listener means no account home');
+
+// One filter registration driven by a variable, because hooks cannot be
+// unregistered and several answer shapes need pinning in one process.
+$homeStub = null;
+pk_register_filter('auth.account_home.path', static function (mixed $path, array $context) use (&$homeStub): mixed {
+    return is_string($homeStub) ? $homeStub : $path;
+});
+
+$homeStub = 'https://evil.example.net/steal';
+ok(AuthService::forKernel($homelessKernel)->accountHomePath() === '', 'an external account home answer is refused');
+$homeStub = '//evil.example.net/steal';
+ok(AuthService::forKernel($homelessKernel)->accountHomePath() === '', 'a protocol-relative account home answer is refused');
+$homeStub = 'login';
+ok(AuthService::forKernel($homelessKernel)->accountHomePath() === '', 'an answer pointing at the login page itself is refused');
+$homeStub = 'account';
+ok(AuthService::forKernel($homelessKernel)->accountHomePath() === 'account', 'a valid internal answer resolves');
+
+AuthService::forKernel($homelessKernel)->establishSession('admin-id', false, 'test', ['ip' => '203.0.113.99']);
+$homeNav = pk_apply_filter('navigation.items', [], ['kernel' => $homelessKernel]);
+ok(in_array(['label' => 'Administrator', 'path' => 'account'], $homeNav, true), 'the identity entry points at the account home when one answers');
+ok(!in_array(['label' => 'Administrator', 'path' => 'login'], $homeNav, true), 'the identity entry no longer points at the bare login page');
+$homeRedirect = $homelessKernel->handle(new Request('GET', '/login', [], [], []));
+ok($homeRedirect->status() === 303, 'the authenticated login page redirects when an account home answers');
+ok(str_contains((string)($homeRedirect->headers()['Location'] ?? ''), 'page=account'), 'the account home redirect lands on the answered path');
+
+// The logout control filter: trusted markup for account-management features.
+// It renders only for an engaged authenticated visitor and never where the
+// plugin is not loaded.
+$logoutForm = pk_apply_filter('auth.logout.form', '', ['kernel' => $homelessKernel]);
+ok(str_contains($logoutForm, 'auth-logout-form') && str_contains($logoutForm, 'page=logout'), 'the logout form filter renders the control for the authenticated visitor');
+$anonKernel = Kernel::boot(makeAuthApp(true, ['auth'], $baseAuthConfig));
+$anonKernel->handle(new Request('GET', '/', [], [], []));
+unset($_SESSION['pagekitchen_auth']);
+ok(pk_apply_filter('auth.logout.form', '', ['kernel' => $anonKernel]) === '', 'the logout form filter renders nothing for anonymous visitors');
+$noAuthHomeKernel = Kernel::boot(makeAuthApp(true, [], $baseAuthConfig));
+$noAuthHomeKernel->handle(new Request('GET', '/', [], [], []));
+ok(pk_apply_filter('auth.logout.form', '', ['kernel' => $noAuthHomeKernel]) === '', 'the logout form filter passes through where auth is not loaded');
+
 PluginRouteRegistry::reset();
 
 echo "Results: {$passed} passed, {$failed} failed\n";

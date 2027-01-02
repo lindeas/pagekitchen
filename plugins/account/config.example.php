@@ -89,4 +89,17 @@ return [
         'throttle_max_entries' => 1000,
         'throttle_file' => 'data/account/reset-attempts.json',
     ],
+
+    'profile' => [
+        // Master switch for authenticated profile and security management.
+        // When false the routes render a clean unavailable notice.
+        'enabled' => true,
+
+        // Email-change verification tokens are single-use and expire after
+        // this many seconds. 24 hours matches the registration verification
+        // lifetime: the link travels to a mailbox the owner may not read
+        // immediately, and the pending change is visible on the security
+        // overview meanwhile.
+        'email_token_ttl' => 86400,
+    ],
 ];
