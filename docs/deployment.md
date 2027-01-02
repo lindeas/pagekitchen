@@ -90,7 +90,7 @@ Password authentication is optional and database-independent. The static site do
 
 ## Users plugin deployment
 
-Database-backed accounts are optional. When a feature needs them, enable the database capability and connection first, then list `users` in `plugins.enabled`, apply migrations, and provision the initial administrator with `php plugins/users/bin/users.php create-admin --username=<name>`. The command prompts for the password interactively; never pass passwords as command arguments. `set-password` on the same CLI is the account-recovery path. See `plugins/users/README.md` for the account shape, service filters, and provider integration contract.
+Database-backed accounts are optional. When a feature needs them, enable the database capability and connection first, then list `users` in `plugins.enabled`, apply migrations, and provision the initial administrator with `php plugins/users/scripts/users.php create-admin --username=<name>`. The command prompts for the password interactively; never pass passwords as command arguments. `set-password` on the same CLI is the account-recovery path. See `plugins/users/README.md` for the account shape, service filters, and provider integration contract.
 
 ## Contact plugin deployment
 

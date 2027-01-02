@@ -565,7 +565,7 @@ $listRoot = makeUsersApp(true, ['database', 'users', 'auth'], true);
 copy($root . '/data/app.sqlite', $listRoot . '/data/app.sqlite');
 $cliOutput = [];
 exec(
-    'PAGEKITCHEN_ROOT=' . escapeshellarg($listRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/bin/users.php') . ' list 2>&1',
+    'PAGEKITCHEN_ROOT=' . escapeshellarg($listRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/scripts/users.php') . ' list 2>&1',
     $cliOutput,
     $cliExit
 );
@@ -617,7 +617,7 @@ $cliOut = [];
 $cliCode = 0;
 $provisionInput = escapeshellarg("provision passphrase 1\nprovision passphrase 1\n");
 exec(
-    'printf ' . $provisionInput . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/bin/users.php') . ' create-admin --username=boss --email=boss@example.com 2>&1',
+    'printf ' . $provisionInput . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/scripts/users.php') . ' create-admin --username=boss --email=boss@example.com 2>&1',
     $cliOut,
     $cliCode
 );
@@ -632,7 +632,7 @@ ok(is_string($hashColumn) && password_verify('provision passphrase 1', $hashColu
 // Short passwords refuse before touching the database.
 $cliOut = [];
 exec(
-    'printf ' . escapeshellarg("short\nshort\n") . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/bin/users.php') . ' create-admin --username=weak 2>&1',
+    'printf ' . escapeshellarg("short\nshort\n") . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/scripts/users.php') . ' create-admin --username=weak 2>&1',
     $cliOut,
     $cliCode
 );
@@ -641,7 +641,7 @@ ok($cliCode !== 0 && str_contains(implode("\n", $cliOut), '12 characters'), 'cre
 // set-password is the recovery path.
 $cliOut = [];
 exec(
-    'printf ' . escapeshellarg("recovered passphrase\nrecovered passphrase\n") . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/bin/users.php') . ' set-password --username=boss 2>&1',
+    'printf ' . escapeshellarg("recovered passphrase\nrecovered passphrase\n") . ' | PAGEKITCHEN_ROOT=' . escapeshellarg($provisionRoot) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 3) . '/plugins/users/scripts/users.php') . ' set-password --username=boss 2>&1',
     $cliOut,
     $cliCode
 );

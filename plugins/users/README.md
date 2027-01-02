@@ -30,7 +30,7 @@ its pass-through default on kernels where the plugin is not loaded.
   in its own directory; `php scripts/migrate.php` discovers and applies them
   like any other owner's. See `docs/migrations.md`.
 - **Initial-administrator provisioning** and password recovery through the
-  operator CLI in `bin/users.php`.
+  operator CLI in `scripts/users.php`.
 
 The plugin deliberately does **not** hash passwords itself. Hashing policy
 belongs to callers: the provisioning CLI, a registration plugin, or downstream
@@ -61,7 +61,7 @@ tooling pass `password_hash` values that the store treats as opaque.
 4. Provision the initial administrator:
 
    ```bash
-   php plugins/users/bin/users.php create-admin --username=owner --email=owner@example.com
+   php plugins/users/scripts/users.php create-admin --username=owner --email=owner@example.com
    ```
 
    The command prompts for the password with terminal echo disabled.
@@ -126,9 +126,9 @@ them — a cookie whose chain lives in the other store is simply unknown there.
 ## Operator CLI
 
 ```bash
-php plugins/users/bin/users.php create-admin --username=<name> [--email=<email>]
-php plugins/users/bin/users.php set-password --username=<name>
-php plugins/users/bin/users.php list
+php plugins/users/scripts/users.php create-admin --username=<name> [--email=<email>]
+php plugins/users/scripts/users.php set-password --username=<name>
+php plugins/users/scripts/users.php list
 ```
 
 `create-admin` creates an active account carrying the documented `admin`

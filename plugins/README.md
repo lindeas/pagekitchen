@@ -36,15 +36,23 @@ The canonical statements live in `docs/architecture.md` under "Design principles
 
 ```
 plugins/<name>/
-    plugin.json       manifest — required
-    bootstrap.php     registrations — runs when the plugin loads
-    Controllers/      request handlers, PageKitchen\Plugins\<Name>\Controllers
-    Services/         domain logic, PageKitchen\Plugins\<Name>\Services
-    Views/            templates, overridable by themes
-    assets/           css/js/images, served through the asset route
-    database/         schema ownership: migrations/ and canonical schema.sql
-    README.md         what the plugin does and how to configure it
+    plugin.json         manifest — required
+    bootstrap.php       registrations — runs when the plugin loads
+    Controllers/        request handlers, PageKitchen\Plugins\<Name>\Controllers
+    Services/           domain logic, PageKitchen\Plugins\<Name>\Services
+    Views/              templates, overridable by themes
+    assets/             css/js/images, served through the asset route
+    scripts/            command-line tools the plugin ships
+    database/           schema ownership: migrations/ and canonical schema.sql
+    config.example.php  copy-paste starting point for config/plugins/<name>.conf.php
+    README.md           what the plugin does and how to configure it
 ```
+
+Every entry except `plugin.json`, `bootstrap.php`, and `README.md` is
+optional — ship only what the plugin uses. `scripts/` is the one home for
+CLI entry points, matching the repo-level `scripts/` name; the `bin/`
+variant is retired. Plugin scripts read deployment configuration through
+the kernel like any other tooling and honor `PAGEKITCHEN_ROOT`.
 
 A plugin that owns tables keeps its timestamped SQL files in
 `database/migrations/` and its canonical shape in `database/schema.sql` (or

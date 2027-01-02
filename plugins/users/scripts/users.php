@@ -10,9 +10,9 @@
  * point, so plugin loading, database configuration, and capability guards
  * all behave the same way.
  *
- *   php plugins/users/bin/users.php create-admin --username=<name> [--email=<email>]
- *   php plugins/users/bin/users.php set-password --username=<name>
- *   php plugins/users/bin/users.php list
+ *   php plugins/users/scripts/users.php create-admin --username=<name> [--email=<email>]
+ *   php plugins/users/scripts/users.php set-password --username=<name>
+ *   php plugins/users/scripts/users.php list
  *
  * Passwords are never accepted as arguments because arguments land in shell
  * history and process listings; the tool prompts with echo disabled instead.
@@ -21,7 +21,7 @@
  * plugin README.
  */
 
-// __DIR__ is <root>/plugins/users/bin, so three levels up is the app root.
+// __DIR__ is <root>/plugins/users/scripts, so three levels up is the app root.
 // PAGEKITCHEN_ROOT overrides it for non-standard deployments and tests.
 $root = getenv('PAGEKITCHEN_ROOT') !== false ? rtrim((string)getenv('PAGEKITCHEN_ROOT'), '/') : dirname(__DIR__, 3);
 require $root . '/app/bootstrap.php';
@@ -47,9 +47,9 @@ foreach ($arguments as $argument) {
 
 if (!in_array($command, ['create-admin', 'set-password', 'list'], true)) {
     echo "Usage:\n"
-        . "  php plugins/users/bin/users.php create-admin --username=<name> [--email=<email>]\n"
-        . "  php plugins/users/bin/users.php set-password --username=<name>\n"
-        . "  php plugins/users/bin/users.php list\n";
+        . "  php plugins/users/scripts/users.php create-admin --username=<name> [--email=<email>]\n"
+        . "  php plugins/users/scripts/users.php set-password --username=<name>\n"
+        . "  php plugins/users/scripts/users.php list\n";
     exit($command === '' || $command === 'help' || $command === '--help' ? 0 : 1);
 }
 
